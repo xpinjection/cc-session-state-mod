@@ -245,6 +245,18 @@ test('a branch shows the size at its point with no change', async ($, on) => {
   expect(await shown($)).toMatchObject({ size: '120k', change: null })
 })
 
+test('after an app restart the pill shows what it showed before', async ($, on) => {
+  // The conversation reopens under its own session id; no size is reported
+  // yet, so only the restored reading can show.
+  const now = world()
+  engine(on, now)
+  restored(on, restoredReading(reading({ tokens: 80_000, percent: 30, change: 2_100 }), now.sessionId))
+
+  await $.session.start(START)
+
+  expect(await shown($)).toMatchObject({ size: '80k', change: '+2.1k', isDim: false })
+})
+
 test('a reload keeps what the pill showed', async ($, on) => {
   const now = world({ context: { tokens: 77_900, window: 266_000 } })
   engine(on, now)

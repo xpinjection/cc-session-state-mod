@@ -2,9 +2,9 @@
 // and resolves to what the engine beneath it resolved. (Its state.set hook
 // hears only its own kept value; block.test.ts covers its writes.)
 import type { On } from 'claude-code'
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
-import { BAND, START, SUMMARY, TURN, reading } from './testkit'
+import { BAND, START, SUMMARY, TURN, engine, reading, type World } from './testkit'
 
 /** The session's figures beneath the plugin, which its hooks read. */
 function figures(on: On) {
@@ -81,4 +81,38 @@ test('the band above the prompt off the desktop app is what the engine drew', as
     expect(await ui.drawn()).toMatchObject({ type: 'Text', children: ['engine'] })
     await ui.unmount()
   }
+})
+
+test('over a whole session the mod sends nothing, stores nothing and adds nothing the model reads', async ($, on) => {
+  const world: World = { context: { window: 266_000 }, sessionId: 'session-1' }
+  engine(on, world)
+  on('session.compact', (_, e) => ({ messages: e.messages, tokensBefore: 60_000, tokensAfter: 9_000 }))
+  on('session.end', (_, e) => ({ sessionId: e.sessionId }))
+  const outside: string[] = []
+  on('http.fetch', () => {
+    outside.push('http.fetch')
+    return { deny: 'no network in this test' }
+  })
+  for (const event of ['fs.read', 'fs.write', 'store.get', 'store.set', 'process.run'] as const) {
+    on(event, () => {
+      outside.push(event)
+      return { deny: 'not in this test' }
+    })
+  }
+  const rows = mock.session(on)
+
+  await $.session.start(START)
+  world.context = { tokens: 48_000, window: 266_000 }
+  await $.turn.complete(TURN)
+  world.context = { tokens: 53_300, window: 266_000 }
+  await $.turn.complete(TURN)
+  await $.session.compact({ trigger: 'manual', messages: [SUMMARY] })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.unmount()
+  await $.session.end({ reason: 'prompt_input_exit', sessionId: 'session-1', resume: { id: 'session-1' } })
+
+  expect(outside).toEqual([])
+  // The reading is kept as a notice with no text, never as a row the model reads.
+  const fromMod = rows.appended().filter(row => row.origin.kind === 'plugin')
+  expect(fromMod.filter(row => row.message.type === 'user')).toEqual([])
 })
