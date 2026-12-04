@@ -17,6 +17,7 @@ test('a malformed kept value counts as nothing kept', () => {
     { ...reading(), tokens: 1.5 },
     { ...reading(), window: 0 },
     { ...reading(), percent: -3 },
+    { ...reading(), percent: 101 },
     { ...reading(), change: 2.5 },
     { ...reading(), change: '+5k' },
     { ...reading(), stale: 'no' },

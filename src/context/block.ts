@@ -25,6 +25,7 @@ export function asReading(value: unknown): Reading | null {
     isCount(window) &&
     window > 0 &&
     isCount(percent) &&
+    percent <= 100 &&
     (change === null || (typeof change === 'number' && Number.isSafeInteger(change))) &&
     typeof stale === 'boolean' &&
     typeof sessionId === 'string' &&
@@ -70,7 +71,7 @@ async function measure($: EngineInterface, previous: Reading | null): Promise<Re
   if (context.tokens === undefined || !(context.window > 0)) return null
   const tokens = Math.round(context.tokens)
   const window = Math.round(context.window)
-  const percent = Math.max(0, Math.round(context.percent ?? (tokens / window) * 100))
+  const percent = Math.min(100, Math.max(0, Math.round(context.percent ?? (tokens / window) * 100)))
   const change = previous === null || previous.stale ? null : tokens - previous.tokens
   return { tokens, window, percent, change, stale: false, sessionId: await $.session.id() }
 }

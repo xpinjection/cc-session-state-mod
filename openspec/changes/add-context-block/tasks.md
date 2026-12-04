@@ -31,7 +31,7 @@
 
 ## 6. Check in the app
 
-- [ ] 6.1 Run `claude plugin validate .`, `claude plugin test .` and `npx -p typescript tsc -p .`, and verify all three pass
+- [x] 6.1 Run `claude plugin validate .`, `claude plugin test .` and `npx -p typescript tsc -p .`, and verify all three pass
 - [ ] 6.2 In the desktop app, walk through a new session, several turns, a compaction, a rewind, `/clear`, a resume, a branch, a mod reload, an app restart, a narrow window and the hover card, tuning tints in light and dark themes; verify each matches the specs and record any mismatch as a fix before closing the task
 
 ## Workflow follow-up

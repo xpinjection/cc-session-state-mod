@@ -97,7 +97,7 @@ At `session.compact` for the main conversation, not `precompute` and not skipped
 
 ### Restored values are checked
 
-Before the block uses a value the engine restored, it checks the shape: non-negative whole numbers for `tokens`, a positive whole `window`, a whole `percent` from 0, a `change` that is a whole number or `null`, a boolean `stale`, and a non-empty `sessionId` string of reasonable length. A value that fails counts as nothing kept. The transcript file can be read and edited by the model's tools or by anyone with the file, so a restored value is input, not trusted state.
+Before the block uses a value the engine restored, it checks the shape: non-negative whole numbers for `tokens`, a positive whole `window`, a whole `percent` from 0 to 100, a `change` that is a whole number or `null`, a boolean `stale`, and a non-empty `sessionId` string of reasonable length. A value that fails counts as nothing kept. The transcript file can be read and edited by the model's tools or by anyone with the file, so a restored value is input, not trusted state.
 
 ### Drawing
 
