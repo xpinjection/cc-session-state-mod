@@ -6,7 +6,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A configurable Claude Code mod for the Claude desktop app. It shows session-state details in a small band above the prompt box and offers actions on the session from there. The mod is built incrementally with spec-driven development using OpenSpec.
 
-No mod code exists yet: the first OpenSpec change creates it.
+The repository root is the plugin `session-state`: `.claude-plugin/plugin.json`, `hooks/hooks.json` (pointing at `src/index.ts`) and the `$.state` contract in `types/index.d.ts`.
+
+- `src/band.tsx` draws the band: one `AbovePrompt` row of pills on the desktop surface only.
+- `src/blocks.ts` lists the blocks in the order their pills show. A new block is a folder under `src/` (as `src/context/`) plus one line in `blocks.ts`; it returns a `Pill` description or `null`.
+- A block declares its kept values in `types/index.d.ts` and writes them through one helper that always passes `lasts: "transcript"`; it checks every value the engine restores before use.
+- `src/testkit.ts` holds the shared test fixtures.
 
 ## Git workflow
 
@@ -46,3 +51,19 @@ claude plugin validate .         # manifest, module and state contract
 claude plugin test .             # every *.test.ts / *.test.tsx under the folder; no single-file option
 npx -p typescript tsc -p .       # type-check; TypeScript is not installed globally
 ```
+
+### Desktop app behaviour
+
+Seen in the app (Claude Code 2.1.335). The `add-context-block` change's `design.md`, section "Findings", has the detail (under `openspec/changes/`, or `openspec/changes/archive/` once archived).
+
+- Rewind, branch and `/clear` restart Claude Code under a new session id. `session.load` is not raised, and `session.end` comes with reason `other`, never `clear`.
+- A value kept with `lasts: "transcript"` comes back as a `state.set` whose `next.origin.plugin` is `engine`, ahead of `session.start`, with no `previous`: nothing in the new process knows what stood before the swap.
+- At that restore `$.session.usage().context.tokens` already reads the restored conversation's size. Right after a compaction it still reads the size from before it, until the next reply.
+- `session.compact`'s `tokensAfter` leaves out the system prompt and tools, so it is not the context size.
+- `session.start` reports `surface: null` in a desktop session: decide where to draw from `ui.render`'s `e.surface` alone.
+- A `turn.complete` without `usage` is a turn interrupted or failed before any reply.
+
+### Validator rules tsc does not catch
+
+- `$` may only be passed to a function declared at the top of a file or imported from one, never to a function held in a variable or a list: that is why `src/blocks.ts` calls each block by name.
+- A `$.state` reference constant may be used only as the reference of `$.state` calls. A hook's matcher repeats it inline (`on('state.set', { plugin: 'session-state', key: 'reading' }, ...)`); passing the constant there is refused.
