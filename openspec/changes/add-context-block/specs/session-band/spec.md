@@ -1,0 +1,65 @@
+# Spec Delta
+
+## Purpose
+
+The band is a strip above the prompt box in the Claude desktop app that hosts the mod's blocks as pills, so session state can be read at a glance without opening a panel.
+
+## ADDED Requirements
+
+### Requirement: Band in the desktop app only
+The band SHALL be drawn above the prompt box in the Claude desktop app only. On any other surface, such as the terminal, the mod SHALL draw nothing and leave the area above the prompt exactly as Claude Code draws it without the mod.
+
+#### Scenario: Desktop app with a block to show
+- **WHEN** the session is shown in the desktop app and at least one block has something to show
+- **THEN** the band is drawn above the prompt box with that block's pill
+
+#### Scenario: Terminal
+- **WHEN** the session is shown in the terminal
+- **THEN** the mod draws nothing above the prompt and Claude Code's own drawing is unchanged
+
+### Requirement: Empty band draws nothing
+When no block has anything to show, the band SHALL draw nothing: no empty strip and no reserved space above the prompt box.
+
+#### Scenario: No block has content
+- **WHEN** the session is shown in the desktop app and every block has nothing to show
+- **THEN** nothing is drawn for the band and the prompt box keeps its usual position
+
+### Requirement: Band keeps what others draw above the prompt
+The band SHALL NOT hide or replace what Claude Code or another mod draws above the prompt box. When something else is drawn there, the band SHALL appear together with it.
+
+#### Scenario: Claude Code draws its own content above the prompt
+- **WHEN** Claude Code or another mod draws content above the prompt box and a block has something to show
+- **THEN** both that content and the band are visible
+
+### Requirement: Blocks as pills in a row
+The band SHALL show each block that has something to show as a pill, side by side in a row, in a fixed order. A pill SHALL keep its full width; when the window is too narrow for every pill, the pills SHALL wrap onto another line instead of shrinking or being clipped.
+
+#### Scenario: Window wide enough
+- **WHEN** the window is wide enough for every pill
+- **THEN** the pills are shown on one line, in the band's fixed order
+
+#### Scenario: Narrow window
+- **WHEN** the window is too narrow for every pill on one line
+- **THEN** the pills that do not fit move onto another line, and no pill is shrunk, broken over lines or clipped
+
+### Requirement: Hover card on a pill
+When a pill has a hover card, the card SHALL be hidden until the pointer is over its pill, and SHALL be shown above the band while the pointer stays there.
+
+#### Scenario: Pointer over a pill
+- **WHEN** the pointer moves over a pill that has a hover card
+- **THEN** the card is shown above the band
+
+#### Scenario: Pointer leaves the pill
+- **WHEN** the pointer leaves the pill
+- **THEN** the card is hidden
+
+### Requirement: Observe only
+The mod SHALL only observe the session: every Claude Code event it hooks SHALL pass on unchanged, and the mod SHALL never change, delay or refuse anything. It SHALL make no network request and read no file. The only data it keeps SHALL be what its blocks keep with the conversation, which the model never reads.
+
+#### Scenario: A hooked event
+- **WHEN** a Claude Code event the mod hooks reaches it
+- **THEN** the event passes on unchanged and the session behaves as it would without the mod
+
+#### Scenario: Session ends
+- **WHEN** the session ends
+- **THEN** the mod has sent nothing over the network, kept nothing outside the conversation, and added nothing the model reads
