@@ -1,12 +1,13 @@
 import type { On } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 
-import { BAND, elementsOf, reading } from './testkit'
+import { drawPill } from './band'
+import { BAND, elementsOf, kept, reading } from './testkit'
 
 const SURFACES = ['terminal', 'desktop'] as const
 
 test('the terminal shows nothing of the mod, even with a pill to show', async ($, on) => {
-  on('state.get', () => ({ value: { value: reading(), version: 1 } }))
+  kept(on, reading())
   // Stands for what Claude Code draws above the prompt without the mod.
   on('ui.render', { component: 'AbovePrompt' }, ($, e) => {
     const { Text } = $.ui.resolve(e)
@@ -36,7 +37,7 @@ test('with no pill to show, no surface shows anything of the mod', async ($, on)
 })
 
 test('the desktop app shows a pill in a wrapping row', async ($, on) => {
-  on('state.get', () => ({ value: { value: reading(), version: 1 } }))
+  kept(on, reading())
 
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   const row = await ui.drawn()
@@ -52,7 +53,7 @@ test('the desktop app shows a pill in a wrapping row', async ($, on) => {
 })
 
 test('a pill hides its hover card until the pointer is over it', async ($, on) => {
-  on('state.get', () => ({ value: { value: reading(), version: 1 } }))
+  kept(on, reading())
 
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   const [pill] = elementsOf(await ui.drawn(), el => el.props?.key === 'context')
@@ -67,7 +68,7 @@ test('a pill hides its hover card until the pointer is over it', async ($, on) =
 })
 
 test('while a survey holds the band, the mod yields to it', async ($, on) => {
-  on('state.get', () => ({ value: { value: reading(), version: 1 } }))
+  kept(on, reading())
   on('ui.render', { component: 'AbovePrompt' }, ($, e) => {
     const { Text } = $.ui.resolve(e)
     return <Text>survey</Text>
@@ -84,7 +85,7 @@ test('while a survey holds the band, the mod yields to it', async ($, on) => {
 })
 
 test('a narrow window keeps every pill whole: it wraps the row, never the pill', async ($, on) => {
-  on('state.get', () => ({ value: { value: reading(), version: 1 } }))
+  kept(on, reading())
 
   const drawn = []
   for (const bodyColumns of [120, 16]) {
@@ -115,7 +116,7 @@ test(
   "another mod's row above the prompt is drawn as that mod drew it, beside the band",
   { plugins: [OTHER_MOD] },
   async ($, on) => {
-    on('state.get', () => ({ value: { value: reading(), version: 1 } }))
+    kept(on, reading())
 
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
     const tree = await ui.drawn()
@@ -131,3 +132,22 @@ test(
     expect(elementsOf(byMod['session-state'], el => el.props?.key === 'context')).toHaveLength(1)
   },
 )
+
+test('a pill with no card lines draws without a card', async ($, on) => {
+  // Stands for a block whose pill has no hover card: drawn where the band is.
+  on('ui.render', { component: 'AbovePrompt' }, ($, e) => {
+    const ui = $.ui.resolve({ ...e, surface: 'desktop' })
+    return drawPill(ui, {
+      key: 'bare',
+      tint: { fill: 'rgba(0,0,0,0.1)', outline: 'rgba(0,0,0,0.3)' },
+      parts: [<ui.Text>bare</ui.Text>],
+      card: [],
+    })
+  })
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const [pill] = elementsOf(await ui.drawn(), el => el.props?.key === 'bare')
+  await ui.unmount()
+
+  expect(pill?.children).toEqual([expect.objectContaining({ type: 'Text', children: ['bare'] })])
+})

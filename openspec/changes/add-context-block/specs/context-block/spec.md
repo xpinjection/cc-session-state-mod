@@ -45,7 +45,7 @@ The pill SHALL show a weather icon chosen from the share of the model's context 
 - **THEN** the pill shows the Compact soon icon
 
 ### Requirement: Change since the previous reading
-The pill SHALL show how much the context size changed since the previous reading, in the same short form with a sign (`+5.3k`, `-1.2k`). A reading is taken at the end of each main-thread turn. The change SHALL be hidden when it is zero, when there is no previous reading to compare with, or when the previous reading was out of date.
+The pill SHALL show how much the context size changed since the previous reading, in the same short form with a sign (`+5.3k`, `-1.2k`). A reading is taken at the end of each main-thread turn that got a reply. The change SHALL be hidden when it is zero, when there is no previous reading to compare with, or when the previous reading was out of date.
 
 #### Scenario: A turn adds to the context
 - **WHEN** a main-thread turn ends with the context at 53,300 tokens and the previous reading was 48,000
@@ -58,6 +58,10 @@ The pill SHALL show how much the context size changed since the previous reading
 #### Scenario: First reading
 - **WHEN** the first reading of the session arrives
 - **THEN** the pill shows the size and no change
+
+#### Scenario: Turn interrupted before any reply
+- **WHEN** a main-thread turn is interrupted before any reply while the pill shows `53.3k` and `+5.3k`
+- **THEN** the pill stays as it was
 
 ### Requirement: Main thread only
 The pill SHALL follow the main conversation only. A subagent's turns and compactions SHALL NOT change the size, the weather or the change the pill shows.

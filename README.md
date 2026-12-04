@@ -18,7 +18,7 @@ The pill follows the main conversation only: subagents change nothing. It appear
 
 ## What the mod keeps
 
-The mod keeps its latest reading (the size, the window, the share, the change, whether it is out of date, and the session it was taken in) with the conversation itself: Claude Code stores it in the session's transcript as a notice with no text, one each time the reading changes, usually once per turn. The model never reads it, so it adds nothing to the context it measures, and you do not see it in the conversation. That is how a rewind, a branch, a reload or a restart brings back the right reading.
+The mod keeps its latest reading (the size, the window, the share, the change, whether it is out of date, and the session whose conversation it belongs to) with the conversation itself: Claude Code stores it in the session's transcript as a notice with no text, one each time the reading changes, usually once per turn. The model never reads it, so it adds nothing to the context it measures, and you do not see it in the conversation. That is how a rewind, a branch, a reload or a restart brings back the right reading.
 
 The mod keeps nothing else: no files, no store of its own, no settings, and it makes no network requests. The transcript can be read and edited by anyone with the file, so the mod checks a reading that comes back before using it.
 

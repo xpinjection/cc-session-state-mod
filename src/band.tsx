@@ -56,7 +56,7 @@ export function registerBand(on: On) {
  * its border, and `paddingY` takes back the height the border adds. Keyed, the
  * pill is the hover scope of its card.
  */
-function drawPill(ui: DesktopUi, pill: Pill): RenderElement {
+export function drawPill(ui: DesktopUi, pill: Pill): RenderElement {
   const { Box } = ui
   return (
     <Box
@@ -72,7 +72,7 @@ function drawPill(ui: DesktopUi, pill: Pill): RenderElement {
       backgroundColor={pill.tint.fill}
     >
       {pill.parts}
-      {pill.card.length > 0 && hoverCard(ui, pill.card)}
+      {pill.card.length > 0 ? hoverCard(ui, pill.card) : null}
     </Box>
   )
 }

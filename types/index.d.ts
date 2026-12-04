@@ -15,7 +15,7 @@ export type Reading = {
   change: number | null
   /** True while the size is known to be out of date (after a compaction). */
   stale: boolean
-  /** The session the reading was taken in, to tell a fork's restore apart. */
+  /** The session whose conversation the reading belongs to: a fork's restore becomes the fork's. */
   sessionId: string
 }
 

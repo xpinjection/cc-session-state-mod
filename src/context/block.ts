@@ -36,21 +36,26 @@ export function asReading(value: unknown): Reading | null {
 
 /**
  * What a reading the engine restores becomes, in the session `sessionId`:
- * nothing when it is malformed; as kept when it was read in this session (the
- * same conversation reopened); without its change when it was read in another
- * (a rewind or a branch, made as a fork), whose size before the swap is not
- * known here.
+ * nothing when it is malformed; as kept when it belongs to this session (the
+ * same conversation reopened); when it belongs to another (a rewind or a
+ * branch, made as a fork), this session's from now on, without its change,
+ * since the size before the swap is not known here.
  */
 export function restoredReading(value: unknown, sessionId: string): Reading | null {
   const restored = asReading(value)
   if (restored === null) return null
-  return restored.sessionId === sessionId ? restored : { ...restored, change: null }
+  return restored.sessionId === sessionId ? restored : { ...restored, change: null, sessionId }
 }
 
-/** The kept reading, or null when none is kept or it is malformed. */
+/**
+ * The kept reading of this session's conversation, or null when none is kept,
+ * it is malformed, or it belongs to another conversation (one a `/clear` left
+ * behind in the same process).
+ */
 export async function currentReading($: EngineInterface): Promise<Reading | null> {
   const { value } = await $.state.get(READING)
-  return asReading(value)
+  const reading = asReading(value)
+  return reading !== null && reading.sessionId === (await $.session.id()) ? reading : null
 }
 
 /**
@@ -89,10 +94,12 @@ export function registerContextBlock(on: On) {
     return result
   })
 
-  // One reading per main-thread turn; a subagent's turn changes nothing.
+  // One reading per main-thread turn that got a reply; a subagent's turn, or
+  // one interrupted or failed before any reply (no `usage`), changes nothing:
+  // Claude Code's figures then still describe the turn before.
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
-    if (e.agentId !== undefined) return result
+    if (e.agentId !== undefined || e.usage === undefined) return result
     const reading = await measure($, await currentReading($))
     if (reading !== null) await keepReading($, reading)
     return result

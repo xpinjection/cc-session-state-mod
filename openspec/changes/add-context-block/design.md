@@ -56,7 +56,7 @@ Alternative: one `AbovePrompt` hook per block. Not possible: a plugin answers on
 
 ### One reading per main-thread turn, from turn.complete
 
-At `turn.complete` without `agentId`, after `next(e)`, the block reads `$.session.usage().context` and writes the new reading. `session.start` reads once more, in case nothing is kept yet.
+At `turn.complete` without `agentId`, after `next(e)`, the block reads `$.session.usage().context` and writes the new reading. A turn with no `usage`, interrupted or failed before any reply, takes no reading: Claude Code's figures still describe the turn before (right after a compaction, the size before it), so a reading then would wipe the change or undo the stale state with an old size. `session.start` reads once more, in case nothing is kept yet.
 
 Alternative: `session.measure`, which pushes the same figures after a main-thread turn. Rejected: it fires only when a figure moved, so a turn that left the size unchanged would leave the previous change on show, against the spec's "no change" scenario.
 
@@ -69,7 +69,7 @@ reading: null | {
   tokens, window, percent,          what the pill shows
   change: number | null,            the change since the last turn (null: hidden)
   stale: boolean,                   dimmed, change hidden
-  sessionId: string                 the session the reading was taken in
+  sessionId: string                 the session whose conversation it belongs to
 }
 ```
 
@@ -82,12 +82,12 @@ Alternatives: module variables (the reference's way), lost on hot reload and nev
 The desktop app makes a rewind or a branch by starting Claude Code again on a fork of the transcript, under a new session id, and makes a reopened conversation (a resume, an app restart) by starting it again on its own transcript. Each time the engine restores the reading kept at that point with a `state.set` ahead of `session.start`, and nothing in the new process knows what the pill showed before. So the block's own `state.set` hook, for a value the engine raised, checks it and then:
 
 - passes it on as kept, change included, when its `sessionId` is this session's: the same conversation reopened;
-- passes it on with `change: null` when its `sessionId` is another's: a fork, so a rewind or a branch, whose size before the swap is unknown here;
+- passes it on with `change: null` and this session's `sessionId` when its `sessionId` is another's: a fork, so a rewind or a branch, whose size before the swap is unknown here, and whose reading is the fork's from then on;
 - passes on `null` when it fails the check, as if nothing was kept.
 
 At `session.start`, when nothing is kept and Claude Code reports a size, the block takes a first reading with no change: a new session after its first response, a conversation from before the mod, or a rewind to a point with no reading. With no size, as in a new session or after a rewind to before the first prompt, the pill stays hidden.
 
-`/clear` needs nothing of its own: the desktop app starts a new process with nothing kept and no size, so the pill is hidden until the next response.
+`/clear` in the desktop app starts a new process with nothing kept and no size, so the pill is hidden until the next response. A `/clear` that keeps the process (the terminal) leaves the old conversation's value in `$.state` under the old session id: every read of the kept reading (`currentReading`, for the pill and for the next change) takes only a reading whose `sessionId` is this session's, so the pill hides and the next turn's change is not measured across the two conversations.
 
 Alternative: remember each ending session's last reading in `$.store` and, when a new process restores soon after one ends, show the drop from it. Rejected with the user: a heuristic that can pick the wrong session when several are open, and it brings back the storage this design rules out. Also rejected: hooking `session.load` and computing the drop from `previous`, as first planned, since the desktop app raises neither.
 

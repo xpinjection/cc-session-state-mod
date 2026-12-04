@@ -20,13 +20,29 @@ export const BAND = {
   },
 } as const
 
-/** A main-thread turn that ended with an answer. */
+/** A main-thread turn that ended with an answer, after a model request. */
 export const TURN = {
   answer: 'Done.',
   durationMs: 1200,
   isAborted: false,
   turnId: 'turn-1',
   reason: 'answer',
+  usage: {
+    input_tokens: 12,
+    output_tokens: 40,
+    cache_read_input_tokens: 48_000,
+    cache_creation_input_tokens: 300,
+    model: 'claude-opus-5-5',
+  },
+} as const
+
+/** A main-thread turn interrupted before any reply: nothing counted. */
+export const INTERRUPTED = {
+  answer: '',
+  durationMs: 400,
+  isAborted: true,
+  turnId: 'turn-2',
+  reason: 'aborted',
 } as const
 
 export const START = { cwd: '/project', surface: 'desktop', isInteractive: true } as const
@@ -55,6 +71,15 @@ export function engine(on: On, world: World) {
   on('session.id', () => ({ value: world.sessionId }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
+}
+
+/**
+ * Stands for the engine with `value` kept in session `session-1`, the
+ * session `reading()` belongs to.
+ */
+export function kept(on: On, value: unknown) {
+  on('state.get', () => ({ value: { value: value as Reading | null, version: 1 } }))
+  on('session.id', () => ({ value: 'session-1' }))
 }
 
 /** A well-formed reading, as the block keeps one. */

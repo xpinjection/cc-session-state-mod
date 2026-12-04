@@ -1,11 +1,6 @@
-import type { On } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 
-import { BAND, elementsOf, reading, shown } from '../testkit'
-
-function kept(on: On, value: unknown) {
-  on('state.get', () => ({ value: { value, version: 1 } }))
-}
+import { BAND, elementsOf, kept, reading, shown } from '../testkit'
 
 test('the card gives the weather, the share of the window and the turn change', async ($, on) => {
   kept(on, reading({ tokens: 98_420, window: 266_000, percent: 37, change: 5_300 }))

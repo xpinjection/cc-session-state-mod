@@ -1,7 +1,9 @@
 import { expect, test } from 'claude-code/testing'
 
-import { START, SUMMARY, TURN, engine, reading, restored, shown, type World } from '../testkit'
-import { asReading, restoredReading } from './block'
+import type { On } from 'claude-code'
+
+import { INTERRUPTED, START, SUMMARY, TURN, engine, reading, restored, shown, type World } from '../testkit'
+import { asReading, registerContextBlock, restoredReading } from './block'
 
 const world = (fields: Partial<World> = {}): World => ({
   context: { window: 266_000 },
@@ -268,4 +270,141 @@ test('a reload keeps what the pill showed', async ($, on) => {
   await $.session.start(START)
 
   expect(await shown($)).toMatchObject({ size: '80k', change: '+2.1k' })
+})
+
+// ---- Turns with no reply, and conversations swapped in the same process
+
+test('a turn interrupted before any reply leaves the pill as it was', async ($, on) => {
+  const now = world({ context: { tokens: 48_000, window: 266_000 } })
+  engine(on, now)
+  on('session.compact', (_, e) => ({ messages: e.messages, tokensBefore: 53_300, tokensAfter: 9_000 }))
+
+  await $.session.start(START)
+  now.context = { tokens: 53_300, window: 266_000 }
+  await $.turn.complete(TURN)
+  // Claude Code's figures still describe the turn before.
+  await $.turn.complete(INTERRUPTED)
+  expect(await shown($)).toMatchObject({ size: '53.3k', change: '+5.3k' })
+
+  // After a compaction they still give the size from before it.
+  await $.session.compact({ trigger: 'manual', messages: [SUMMARY] })
+  await $.turn.complete(INTERRUPTED)
+  expect(await shown($)).toMatchObject({ size: '53.3k', isDim: true, change: null })
+})
+
+test('a /clear in the same process hides the pill and measures no change across it', async ($, on) => {
+  const now = world({ context: { tokens: 48_000, window: 266_000 } })
+  engine(on, now)
+
+  await $.session.start(START)
+  now.context = { tokens: 240_000, window: 266_000 }
+  await $.turn.complete(TURN)
+  // The conversation goes on under a new session id; no session.start fires.
+  now.sessionId = 'session-2'
+  expect(await shown($)).toBeNull()
+
+  now.context = { tokens: 30_000, window: 266_000 }
+  await $.turn.complete(TURN)
+  expect(await shown($)).toMatchObject({ size: '30k', change: null })
+})
+
+test('a fork restore becomes the fork\'s reading', () => {
+  expect(restoredReading(reading({ change: 1_200 }), 'session-2')).toEqual(
+    reading({ change: null, sessionId: 'session-2' }),
+  )
+  expect(restoredReading(reading({ change: 1_200 }), 'session-1')).toEqual(reading({ change: 1_200 }))
+})
+
+// ---- The restore hook as registered, driven directly: the test's `$` has no
+// `state` noun to raise the engine's restore through the chain.
+
+type Hook = (...args: unknown[]) => unknown
+type Registered = { event: string; matcher: unknown; hook: Hook; fallback?: Hook }
+
+function registeredHooks(): Registered[] {
+  const hooks: Registered[] = []
+  const on = ((event: string, matcher: unknown, hook?: Hook) => {
+    const entry: Registered = hook === undefined
+      ? { event, matcher: undefined, hook: matcher as Hook }
+      : { event, matcher, hook }
+    hooks.push(entry)
+    return { catch: (fallback: Hook) => { entry.fallback = fallback } }
+  }) as unknown as On
+  registerContextBlock(on)
+  return hooks
+}
+
+function restoreHook() {
+  const found = registeredHooks().find(entry => entry.event === 'state.set')
+  if (found === undefined) throw new Error('no state.set hook registered')
+  return found
+}
+
+/** A `next` standing for the engine's chain beneath, recording what reaches it. */
+function chain(origin: string, called = false) {
+  const passed: unknown[] = []
+  const next = Object.assign(
+    async (e: unknown) => {
+      passed.push(e)
+      return { isSet: true, version: 2 }
+    },
+    { origin: { plugin: origin, tier: origin === 'engine' ? 'core' : 'user' }, called },
+  )
+  return { next, passed }
+}
+
+const RESTORE = { plugin: 'session-state', key: 'reading', lasts: 'transcript' } as const
+const inSession = (id: string) => ({ session: { id: async () => id } })
+
+test('the restore hook hears only the kept reading and has a fallback', () => {
+  const { matcher, fallback } = restoreHook()
+  expect(matcher).toEqual({ plugin: 'session-state', key: 'reading' })
+  expect(typeof fallback).toBe('function')
+})
+
+test("the restore hook drops a fork's change and makes the reading the fork's", async () => {
+  const { hook } = restoreHook()
+  const { next, passed } = chain('engine')
+
+  const result = await hook(inSession('session-2'), { ...RESTORE, value: reading({ change: 1_200 }) }, next)
+
+  expect(result).toEqual({ isSet: true, version: 2 })
+  expect(passed).toEqual([{ ...RESTORE, value: reading({ change: null, sessionId: 'session-2' }) }])
+})
+
+test('the restore hook keeps a reopened conversation\'s reading and refuses a malformed one', async () => {
+  const { hook } = restoreHook()
+  const same = chain('engine')
+  await hook(inSession('session-1'), { ...RESTORE, value: reading() }, same.next)
+  expect(same.passed).toEqual([{ ...RESTORE, value: reading() }])
+
+  const malformed = chain('engine')
+  await hook(inSession('session-1'), { ...RESTORE, value: { ...reading(), tokens: -1 } }, malformed.next)
+  expect(malformed.passed).toEqual([{ ...RESTORE, value: null }])
+})
+
+test("the restore hook passes the mod's own writes on untouched", async () => {
+  const { hook } = restoreHook()
+  const { next, passed } = chain('session-state')
+  const write = { ...RESTORE, value: reading({ change: 1_200, sessionId: 'session-9' }) }
+
+  await hook(inSession('session-1'), write, next)
+
+  expect(passed).toEqual([write])
+  expect(passed[0]).toBe(write)
+})
+
+test('when the restore check fails, the restored value counts as nothing kept', async () => {
+  const { fallback } = restoreHook()
+  const failedEarly = chain('engine', false)
+  await fallback?.(inSession('session-1'), { ...RESTORE, value: reading() }, failedEarly.next)
+  expect(failedEarly.passed).toEqual([{ ...RESTORE, value: null }])
+
+  // Once next was called, the fallback only replays it; a write of the mod's own is never touched.
+  const failedLate = chain('engine', true)
+  const own = chain('session-state', false)
+  await fallback?.(inSession('session-1'), { ...RESTORE, value: reading() }, failedLate.next)
+  await fallback?.(inSession('session-1'), { ...RESTORE, value: reading() }, own.next)
+  expect(failedLate.passed).toEqual([{ ...RESTORE, value: reading() }])
+  expect(own.passed).toEqual([{ ...RESTORE, value: reading() }])
 })
