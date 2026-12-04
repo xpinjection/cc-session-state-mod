@@ -1,0 +1,11 @@
+cc-session-state-mod
+Copyright 2026 Mikalai Alimenkou
+
+The context pill's weather icons and their colors (src/context/weather.ts) are
+adapted from the token-weather-usage mod in claude-mods by Eric Cologni
+(https://github.com/augiefra/claude-mods), licensed under the Apache License,
+Version 2.0. That mod adapts them from Anthropic's Token Weather example mod in
+https://github.com/anthropics/claude-code-playground, Copyright 2026 Anthropic
+PBC, licensed under the Apache License, Version 2.0.
+Changes: the icons are built per weather band in TypeScript, the band names and
+thresholds follow this mod's own spec.
