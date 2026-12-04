@@ -159,3 +159,9 @@ Branch:
 - The branch started a new process under a new id with nothing kept and no `tokens`. Its transcript held no earlier turn: it branched at the very start of the cleared conversation, so a branch from a point with a reading was not seen. Like the rewind, the desktop app makes a branch as a fork.
 
 Resume: not seen.
+
+Live check of the built mod (task 6.2, the part that tools can drive), in a throwaway desktop session sent prompts through the app's session tools:
+
+- The first response kept `76,614` tokens with no change; the next two main-thread turns kept `+2,454` and `+628`, each the difference from the reading before. An Explore subagent ran in the last turn and kept no reading of its own. No line said a hook of the mod was skipped or refused.
+- After `/clear` the conversation ran under a new session id with nothing kept; its first response kept `76,429` with no change, not a change from the `79,696` before the clear.
+- `/compact` sent as a message reaches the model as text, so compaction, rewind, branch, resume, an app restart and everything on screen (the pill, its dimming, the hover card, a narrow window, light and dark themes) are left to a person in the app. Computer use cannot drive the Claude desktop app's own window.
