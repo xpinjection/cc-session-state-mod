@@ -11,13 +11,13 @@ In the Claude desktop app, the only way to see how full the context is, and how 
 - Add the context block, the band's first pill:
   - a weather icon from the share of the model's context window in use (Clear, Cloudy, Showers, Storm, Compact soon);
   - the context size in tokens, in short form (950, 98.3k, 107k, 1.2M);
-  - the change since the previous main-thread turn (`+5.3k`, `-412k`);
+  - the change since the previous main-thread turn (`+5.3k`, `-1.2k`);
   - a hover card with the weather, the share of the window and the change.
 - Keep the pill right when the conversation changes without a new turn:
-  - after a compaction, show the new size at once;
-  - after a rewind, show the size at the rewind point and the drop at once, from the reading the mod took when that turn ended;
-  - after a clear, a branch or a resume, never compute a change across the swap.
-- Keep the latest reading with the conversation itself, as a textless notice in Claude Code's transcript that the model never reads. A rewind then brings back the reading of that point, and a reload, a restart, a resume or a branch brings back the conversation's own reading.
+  - after a compaction, dim the size until the next response brings the new one, since Claude Code does not report it before;
+  - after a rewind, show at once the size at the rewind point, from the reading the mod took when that turn ended, with no change, since the size before the rewind is not known to the rewound conversation;
+  - after a clear or a branch, never compute a change across the swap.
+- Keep the latest reading with the conversation itself, as a textless notice in Claude Code's transcript that the model never reads. A rewind or a branch then brings back the reading of that point, and a reload, a restart or a resume brings back the conversation's own reading.
 - English only, no settings, and no storage of the mod's own.
 
 Out of scope, each planned as a later change:
@@ -42,7 +42,7 @@ None: the project has no specs yet.
 ## Impact
 
 - New code: the first mod code in this repository (plugin manifest, hooks module, tests), checked with `claude plugin validate .`, `claude plugin test .` and `tsc`.
-- Hooks: the mod observes session start, main-thread measurements, compactions and conversation swaps, and draws above the prompt. Every hook passes its event on unchanged: the mod never changes, delays or refuses anything.
-- Data: reads only the context figures Claude Code provides. Keeps one small reading (token counts, window, the last change) with the conversation, in the transcript, once per turn; the model never reads it, so it adds nothing to the context it measures. No network requests, no file reads, no store of the mod's own.
+- Hooks: the mod observes session start, main-thread measurements, compactions and conversation swaps, and draws above the prompt. Every hook passes its event on unchanged: the mod never changes, delays or refuses anything. The one value it rewrites is its own kept reading as Claude Code restores it, to check it and to drop a change that no longer applies.
+- Data: reads only the context figures Claude Code provides. Keeps one small reading (token counts, window, the last change) with the conversation, in the transcript, at each reading; the model never reads it, so it adds nothing to the context it measures. No network requests, no file reads, no store of the mod's own.
 - Licensing: the weather icons are adapted from the Apache-2.0 reference mod (`augiefra/claude-mods`, itself after Anthropic's Token Weather example), which needs a NOTICE entry.
-- Risk: that a rewind made in the desktop app brings back a value kept with the conversation, and in which order the mod hears the rewind and the restored value, is documented but not yet seen in the app. The first task checks it; if it does not hold, the rewind behavior has to be revisited.
+- Risk: the first task checked in the app that a rewind brings back the value kept with the conversation; it does, though not as first assumed (design.md, Findings). The rule for a reopened conversation assumes the desktop app keeps its session id on a resume and a restart, which the app check (task 6.2) confirms.

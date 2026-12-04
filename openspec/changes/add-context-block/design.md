@@ -7,11 +7,11 @@ This is the first code in the repository (see proposal.md for why). The mod is a
 The API facts this design leans on, from that build's typings and reference:
 
 - `ui.render` on `AbovePrompt` answers this plugin's own row of the band above the prompt. Each plugin gets its own row, so another mod's row, or Claude Code's, is never hidden by ours. `e.surface` says where it is drawn; only `desktop` has `Svg`.
-- `$.session.usage()` costs nothing and returns `context: { tokens?, window, percent? }`. `tokens` is absent before the first response and right after a compaction, until the next response.
+- `$.session.usage()` costs nothing and returns `context: { tokens?, window, percent? }`. `tokens` is absent before the first response. After a rewind or a branch it already reads the size of the conversation now open (see Findings).
 - `turn.complete` fires at the end of every turn; `e.agentId` is set for a subagent's.
-- `session.compact` resolves with the compaction's result, including `tokensAfter` when known; `e.agentId` and `e.trigger` (`precompute`) say which compactions to skip.
-- `session.load` fires before a resume, clear, branch or rewind swaps the conversation. A rewind passes this session's `id` together with the `messages` it keeps.
-- `$.state.set(ref, value, { lasts: "transcript" })` keeps a value with the conversation as a textless notice the model never reads, joined once per turn. A rewind puts back what stood at that point, a resume or fork brings it back ahead of `session.start`, a compaction carries it, and `/clear` starts without it. A restored value comes back as a `state.set` from the engine, carrying `previous`, which the owner's own hook may check or rewrite. A drawing that reads `$.state` redraws when the value changes, and `$.state` survives a hot reload where module variables do not.
+- `session.compact` resolves with the compaction's result; `e.agentId`, `e.trigger` (`precompute`) and a `skip` result say which compactions to skip. Its `tokensAfter` is not the context size (see Findings).
+- `$.state.set(ref, value, { lasts: "transcript" })` keeps a value with the conversation as a textless notice the model never reads, joined at each write. A rewind or a branch, which the desktop app makes as a fork in a new process under a new session id, brings back what stood at that point; a compaction carries it; `/clear` starts without it. A restored value comes back as a `state.set` from the engine (`next.origin.plugin` is `engine`) ahead of `session.start`, with no `previous` in a new process, and the owner's own hook may check or rewrite it. A drawing that reads `$.state` redraws when the value changes, and `$.state` survives a hot reload where module variables do not.
+- `session.load` is not raised by the desktop app's rewind, branch or `/clear`, so the mod does not hook it.
 
 ## Goals / Non-Goals
 
@@ -67,31 +67,37 @@ The block's state is a single `$.state` value, declared in the plugin's state co
 ```
 reading: null | {
   tokens, window, percent,          what the pill shows
-  change: number | null,            what the change line shows (null: hidden)
-  since: "turn" | "compaction" | "rewind" | null,
-  stale: boolean                    dimmed, change hidden
+  change: number | null,            the change since the last turn (null: hidden)
+  stale: boolean,                   dimmed, change hidden
+  sessionId: string                 the session the reading was taken in
 }
 ```
 
-Every write goes through one helper that passes `lasts: "transcript"`: a single write without it would stop the value coming back. The pill reads this value while drawing, so a write redraws it with no `$.ui.invalidate`. A new reading takes its change from the reading it replaces (`since: "turn"`); a first reading, or a reading after a swap, has none.
+Every write goes through one helper that passes `lasts: "transcript"`: a single write without it would stop the value coming back. The pill reads this value while drawing, so a write redraws it with no `$.ui.invalidate`. A new reading takes its change from the reading it replaces; a first reading, a reading after a stale one, and a reading restored from another session have none. Every change shown is measured since the last turn, so the value needs no field saying what it is measured since.
 
 Alternatives: module variables (the reference's way), lost on hot reload and never rolled back by a rewind; `$.store`, kept on the machine but not rolled back by a rewind, and needing its own cleanup of idle sessions.
 
-### Rewinds come back from the engine
+### Restores come back from the engine at a process start
 
-On `session.load` with this session's `id` and `messages`, the block notes that a rewind is under way. When the engine then restores the kept value, the block's own `state.set` hook sees the restored reading in `value` and the one before the rewind in `previous`. It rewrites the value it passes on so the change is the restored size less the previous size, `since: "rewind"`. When nothing was kept at that point: no prompt kept means the pill hides (as in a new session); otherwise the previous size is kept, marked stale.
+The desktop app makes a rewind or a branch by starting Claude Code again on a fork of the transcript, under a new session id, and makes a reopened conversation (a resume, an app restart) by starting it again on its own transcript. Each time the engine restores the reading kept at that point with a `state.set` ahead of `session.start`, and nothing in the new process knows what the pill showed before. So the block's own `state.set` hook, for a value the engine raised, checks it and then:
 
-Any other restore by the engine (resume, fork) passes on with `change: null`. `session.end` with reason `clear` sets the reading to `null`, which hides the pill until the next response.
+- passes it on as kept, change included, when its `sessionId` is this session's: the same conversation reopened;
+- passes it on with `change: null` when its `sessionId` is another's: a fork, so a rewind or a branch, whose size before the swap is unknown here;
+- passes on `null` when it fails the check, as if nothing was kept.
 
-Alternative: remember one reading per turn in memory and match the rewind point by message handle or row count. Rejected: neither key was confirmed to line up, and every reload or restart would lose the readings.
+At `session.start`, when nothing is kept and Claude Code reports a size, the block takes a first reading with no change: a new session after its first response, a conversation from before the mod, or a rewind to a point with no reading. With no size, as in a new session or after a rewind to before the first prompt, the pill stays hidden.
 
-### Compactions update at once
+`/clear` needs nothing of its own: the desktop app starts a new process with nothing kept and no size, so the pill is hidden until the next response.
 
-At `session.compact` for the main conversation, not `precompute` and not skipped, the new reading is `tokensAfter` against the last reading's window, with the change from the size before and `since: "compaction"`. With no `tokensAfter`, the last reading is marked stale until the next turn's reading. The engine carries the kept value across the compaction.
+Alternative: remember each ending session's last reading in `$.store` and, when a new process restores soon after one ends, show the drop from it. Rejected with the user: a heuristic that can pick the wrong session when several are open, and it brings back the storage this design rules out. Also rejected: hooking `session.load` and computing the drop from `previous`, as first planned, since the desktop app raises neither.
+
+### Compactions mark the reading stale
+
+At `session.compact` for the main conversation, not `precompute` and not skipped, the last reading is marked stale: the size dims, the change hides, and the hover card says the size updates after the next response. The next turn's reading replaces it with no change. `tokensAfter` is not used: it leaves out the system prompt and tools, so it is not the context size. The engine carries the kept value across the compaction.
 
 ### Restored values are checked
 
-Before the block uses a value the engine restored, it checks the shape: non-negative whole numbers, a positive window, `percent` from 0, a known `since`, a boolean `stale`. A value that fails counts as nothing kept. The transcript file can be read and edited by the model's tools or by anyone with the file, so a restored value is input, not trusted state.
+Before the block uses a value the engine restored, it checks the shape: non-negative whole numbers for `tokens`, a positive whole `window`, a whole `percent` from 0, a `change` that is a whole number or `null`, a boolean `stale`, and a non-empty `sessionId` string of reasonable length. A value that fails counts as nothing kept. The transcript file can be read and edited by the model's tools or by anyone with the file, so a restored value is input, not trusted state.
 
 ### Drawing
 
@@ -103,11 +109,11 @@ The five weather SVGs and their colors are adapted from the reference mod (Apach
 
 ## Risks / Trade-offs
 
-- [The desktop app's rewind might not restore the kept value, or the mod might hear `session.load` and the restore in another order than assumed] → Task 1 checks it in the app before anything else is built on it. If the restore never comes, the rewind falls back to the stale state on `session.load` and the rewind requirement is revisited with the user.
-- [A rewind to a point with nothing kept might restore nothing, or restore `undefined`, with no `state.set` at all] → Task 1 records what happens; the stale and hidden branches cover both outcomes.
-- [One textless notice per turn joins the transcript] → Accepted: the model never reads it and the person does not see it; with the mod removed it reads as its empty content.
-- [A compaction reading uses the last known window] → If the window changed at the same moment, the next turn's reading corrects it.
-- [A rewind under way is a module flag, lost by a hot reload in the middle of a swap] → Negligible: the value is then treated as a resume restore, with no change shown.
+- [A rewind or a branch shows no change, though the person may expect the drop] → Accepted with the user: the size at the rewind point shows at once, and the next turn's change is measured from it.
+- [The rule for a reopened conversation assumes the desktop app keeps the session id on a resume and an app restart, which task 1.3 did not see] → The app walk-through (task 6.2) checks a resume and a restart. If the id changes, a reopened conversation shows its size with no change, and that is recorded as a fix there.
+- [A rewind to a point with nothing kept restores nothing] → `session.start` takes a first reading from the size Claude Code reports, or keeps the pill hidden with none.
+- [One textless notice per kept write joins the transcript] → Accepted: the model never reads it and the person does not see it; with the mod removed it reads as its empty content.
+- [Between a compaction and the next response the pill shows an old size] → It is dimmed and its card says it updates after the next response.
 
 ## Migration Plan
 
@@ -116,3 +122,40 @@ None: this is the first version. To run it, set `CLAUDE_CODE_PLUGIN_DIRS` to the
 ## Open Questions
 
 - The exact tints, outline colors and spacing of the pill, tuned by eye in the app against light and dark themes.
+
+## Findings
+
+From the task 1.3 probe, run in the desktop app on 4 December 2026 (Claude Code 2.1.335, Windows, a 1,000,000-token window). The probe kept a counter with `lasts: "transcript"` after each main-thread turn and logged every event it heard. Steps run: four prompts, a rewind to before the third prompt, a rewind meant to go to before the first prompt, two prompts, `/compact`, `/clear` and a branch. The resume step was not run.
+
+Loading:
+
+- The mod loaded from `CLAUDE_CODE_PLUGIN_DIRS` in each desktop session, every hooked event fired, and no transcript holds a line saying one of its hooks was skipped or refused. No debug log was written: `DEBUG_SDK` was not set.
+- `session.start` reads `surface: null` in a desktop session, which runs headless with the app attached to it, so drawing goes by `ui.render`'s `e.surface` alone.
+
+Kept values:
+
+- Each `$.state.set` with `lasts` joined the transcript at once, right after the write and not at the end of the turn: a `system` row with empty content carrying `pluginRow: { plugin: "session-state", name: "state:kept", data: { key, value } }`, heard by `session.append` at the door `notice`.
+- The kept value survived the compaction.
+
+Rewind:
+
+- A rewind brings the kept value back, and the right one: rewound to before the third prompt, the engine restored the reading taken when turn 2 ended.
+- It does not come back the way this design assumed. The desktop app raises no `session.load`. It ends the process (`session.end`, reason `other`) and starts a new one on a fork of the transcript under a new session id (the transcript's `derived-from` record says `via: "fork"`). In the new process the engine raises `state.set` (origin `engine`, tier `core`) with the restored value and no `previous`, then `session.start` reads it at version 1. The new process writes the restored value again as a notice in the forked transcript.
+- `$.session.usage().context.tokens` already reads the rewound size at that moment (74,542, the kept transcript's last response).
+- So nothing in the new process knows the size before the rewind: the drop cannot come from `previous`, and a rewind's restore looks like any other restore at a process start.
+- The step meant to rewind to before the first prompt kept the first exchange in the transcript, so the engine restored turn 1's reading, which is right for that point. A rewind that keeps no prompt was not seen.
+
+Compaction:
+
+- `session.compact` (trigger `manual`) resolved `tokensBefore: 76,063` and `tokensAfter: 16,108`; the next response measured 75,657. `tokensAfter` counts the kept messages alone, without the system prompt and tools (about 73k here), so it is not the context size and cannot be shown as one.
+- Right after the compaction `$.session.usage().context.tokens` still read the size from before it (75,917), not absent.
+
+Clear:
+
+- `/clear` ended the process with reason `other`, not `clear`, and started a new one under a new id with nothing kept and no `tokens`.
+
+Branch:
+
+- The branch started a new process under a new id with nothing kept and no `tokens`. Its transcript held no earlier turn: it branched at the very start of the cleared conversation, so a branch from a point with a reading was not seen. Like the rewind, the desktop app makes a branch as a fork.
+
+Resume: not seen.

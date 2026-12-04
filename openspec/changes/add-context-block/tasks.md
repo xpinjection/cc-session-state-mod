@@ -2,9 +2,9 @@
 
 ## 1. Scaffold and rewind check
 
-- [ ] 1.1 Load the `plugin-authoring` skill, then create `.claude-plugin/plugin.json`, `hooks/hooks.json`, `src/index.ts` with an empty `register`, and `tsconfig.json`; verify `claude plugin validate .` passes and `npx -p typescript tsc -p .` reports no errors
-- [ ] 1.2 Add to `README.md` how to run the mod in the desktop app (`CLAUDE_CODE_PLUGIN_DIRS` and `CLAUDE_CODE_PLUGIN_DIR_WATCH` in `~/.claude/settings.json`), follow it, and verify the app loads the mod (its hooks appear in the debug log, no skip lines)
-- [ ] 1.3 Add a temporary probe that writes a counter with `lasts: "transcript"` each turn and logs `session.load`, `state.set` (value, previous, origin), `turn.complete` and `session.end`; in the desktop app run a few turns, then a rewind to a middle turn, a rewind to before the first prompt, a compaction, `/clear`, a resume and a branch; record what arrived and in what order under a "Findings" heading in `design.md`, and remove the probe; verify the findings are written and the probe is gone (if the rewind does not restore the value, stop and revisit the rewind requirement with the user before going on)
+- [x] 1.1 Load the `plugin-authoring` skill, then create `.claude-plugin/plugin.json`, `hooks/hooks.json`, `src/index.ts` with an empty `register`, and `tsconfig.json`; verify `claude plugin validate .` passes and `npx -p typescript tsc -p .` reports no errors
+- [x] 1.2 Add to `README.md` how to run the mod in the desktop app (`CLAUDE_CODE_PLUGIN_DIRS` and `CLAUDE_CODE_PLUGIN_DIR_WATCH` in `~/.claude/settings.json`), follow it, and verify the app loads the mod (its hooks appear in the debug log, no skip lines)
+- [x] 1.3 Add a temporary probe that writes a counter with `lasts: "transcript"` each turn and logs `session.load`, `state.set` (value, previous, origin), `turn.complete` and `session.end`; in the desktop app run a few turns, then a rewind to a middle turn, a rewind to before the first prompt, a compaction, `/clear`, a resume and a branch; record what arrived and in what order under a "Findings" heading in `design.md`, and remove the probe; verify the findings are written and the probe is gone (if the rewind does not restore the value, stop and revisit the rewind requirement with the user before going on)
 
 ## 2. Formatting and weather
 
@@ -18,16 +18,16 @@
 
 ## 4. Context block: readings and pill
 
-- [ ] 4.1 Declare the block's kept value in the plugin's state contract and add the single write helper that always passes `lasts: "transcript"`, plus the check of restored values; verify tests show a malformed restored value (negative tokens, zero window, unknown `since`) counts as nothing kept and every write carries `lasts`
+- [ ] 4.1 Declare the block's kept value in the plugin's state contract and add the single write helper that always passes `lasts: "transcript"`, plus the check of restored values; verify tests show a malformed restored value (negative tokens, zero window, a change that is not a whole number, no session id) counts as nothing kept and every write carries `lasts`
 - [ ] 4.2 Take a reading at `session.start` and at each main-thread `turn.complete`, computing the change from the reading it replaces; verify tests cover a first reading with no change, `+5.3k` after a turn, a same-size turn with no change, a subagent turn that changes nothing, and the pill hidden while no size is reported
-- [ ] 4.3 Implement `src/context/pill.tsx`: weather icon, size, change, stale dimming, and the hover card with the weather, the share of the window and the change with what it is since; verify desktop tests cover `Cloudy · 37% of 266k`, the change line for a turn, a compaction and a rewind, and a stale pill with its "updates after the next response" line
+- [ ] 4.3 Implement `src/context/pill.tsx`: weather icon, size, change, stale dimming, and the hover card with the weather, the share of the window and the change with what it is since; verify desktop tests cover `Cloudy · 37% of 266k`, the change line for a turn, a card with no change line, and a stale pill with its "updates after the next response" line
 - [ ] 4.4 Add to `README.md` what the context pill shows and what the mod keeps with the conversation (one textless notice per turn, never read by the model, no other storage); verify both sections are present
 
 ## 5. Compactions and conversation swaps
 
-- [ ] 5.1 Handle `session.compact` for the main conversation, skipping subagents, `precompute` and skipped compactions; verify tests cover `100k` with `-412k` from a known `tokensAfter`, the stale state with no `tokensAfter`, and a subagent compaction that changes nothing
-- [ ] 5.2 Handle rewinds as the design and the task 1.3 findings say: note the rewind at `session.load`, rewrite the engine's restored value to carry the drop, and cover the nothing-kept cases; verify tests cover `150k` with `-30k`, a rewind to before the first prompt hiding the pill, and a rewind to an unread point showing the stale state, cleared by the next response
-- [ ] 5.3 Handle `/clear`, resume and branch; verify tests cover the pill hidden after a clear until the next response, a resumed conversation's `240k` with no change, and a branch's `120k` with no change
+- [ ] 5.1 Handle `session.compact` for the main conversation by marking the reading stale, skipping subagents, `precompute` and skipped compactions; verify tests cover the stale state after a compaction, the next response's `100k` with no change, and a subagent compaction that changes nothing
+- [ ] 5.2 Handle rewinds as the design and the task 1.3 findings say: the engine's restore ahead of `session.start`, passed on with no change when it was read in another session, and a first reading at `session.start` when nothing is kept; verify tests cover a rewind's `150k` with no change, the next turn's `+2k` measured from it, a rewind to an unread point showing the reported `95k` with no change, and a rewind to before the first prompt hiding the pill
+- [ ] 5.3 Handle `/clear`, resume and branch; verify tests cover the pill hidden after a clear until the next response, a resumed conversation's `240k` with its `+2.1k`, and a branch's `120k` with no change
 
 ## 6. Check in the app
 

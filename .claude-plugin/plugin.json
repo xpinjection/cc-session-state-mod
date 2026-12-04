@@ -1,0 +1,9 @@
+{
+  "name": "session-state",
+  "version": "0.1.0",
+  "description": "A band above the prompt box in the Claude desktop app that shows the session's state, starting with the context pill.",
+  "author": {
+    "name": "Mikalai Alimenkou"
+  },
+  "license": "Apache-2.0"
+}
