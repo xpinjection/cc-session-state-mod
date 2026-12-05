@@ -7,11 +7,19 @@ The cache block is the band's pill for the main conversation's prompt cache: how
 ## Requirements
 
 ### Requirement: Place in the band
-The cache pill SHALL show right after the context pill in the band's order.
+The cache pill SHALL show right after the 5-hour pill in the band's order, and right after the context pill while the 5-hour pill is hidden.
 
 #### Scenario: Both pills shown
 - **WHEN** the context pill and the cache pill both have something to show
 - **THEN** the cache pill is drawn to the right of the context pill
+
+#### Scenario: All three pills shown
+- **WHEN** the context pill, the 5-hour pill and the cache pill all have something to show
+- **THEN** the cache pill is drawn to the right of the 5-hour pill
+
+#### Scenario: 5-hour pill hidden
+- **WHEN** the context pill and the cache pill have something to show and the 5-hour pill is hidden
+- **THEN** the cache pill is drawn right after the context pill
 
 ### Requirement: Hidden until there is a cache
 The pill SHALL be hidden while Claude Code reports nothing cached for the main conversation, such as in a new session before its first response, or with prompt caching turned off, unless the conversation's last response left a cache to show after a restart or a resume, or a miss is kept for its last turn. Otherwise it SHALL always show.
