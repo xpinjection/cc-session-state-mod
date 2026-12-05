@@ -7,14 +7,18 @@ The subagents block is the band's pill for the subagents the main conversation s
 ## Requirements
 
 ### Requirement: Place in the band
-The subagents pill SHALL show last in the band's order: right after the cache pill, and right after the last of the context, 5-hour and cache pills that is shown while the cache pill is hidden.
+The subagents pill SHALL show last in the band's order: right after the last of the other pills that is shown.
 
 #### Scenario: Every pill shown
-- **WHEN** the context, 5-hour, cache and subagents pills all have something to show
+- **WHEN** the context, 5-hour, 7-day, cache and subagents pills all have something to show
 - **THEN** the subagents pill is drawn to the right of the cache pill
 
 #### Scenario: Cache pill hidden
-- **WHEN** the context, 5-hour and subagents pills have something to show and the cache pill is hidden
+- **WHEN** the context, 5-hour, 7-day and subagents pills have something to show and the cache pill is hidden
+- **THEN** the subagents pill is drawn right after the 7-day pill
+
+#### Scenario: Cache and 7-day pills hidden
+- **WHEN** the context, 5-hour and subagents pills have something to show and the cache and 7-day pills are hidden
 - **THEN** the subagents pill is drawn right after the 5-hour pill
 
 #### Scenario: Alone in the band
