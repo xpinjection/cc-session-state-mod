@@ -7,15 +7,15 @@ The five-hour block is the band's pill for the account's 5-hour usage limit: how
 ## ADDED Requirements
 
 ### Requirement: Place in the band
-The 5-hour pill SHALL show right after the cache pill in the band's order, and right after the context pill while the cache pill is hidden.
+The 5-hour pill SHALL show right after the context pill in the band's order, ahead of the cache pill, and first in the band while the context pill is hidden.
 
 #### Scenario: All three pills shown
-- **WHEN** the context pill, the cache pill and the 5-hour pill all have something to show
-- **THEN** the 5-hour pill is drawn to the right of the cache pill
+- **WHEN** the context pill, the 5-hour pill and the cache pill all have something to show
+- **THEN** the 5-hour pill is drawn to the right of the context pill and to the left of the cache pill
 
-#### Scenario: Cache pill hidden
-- **WHEN** the context pill and the 5-hour pill have something to show and the cache pill is hidden
-- **THEN** the 5-hour pill is drawn right after the context pill
+#### Scenario: Context pill hidden
+- **WHEN** a new session has had no response yet, so the context pill is hidden, and a stored reading gives the 5-hour pill something to show
+- **THEN** the 5-hour pill is drawn first in the band
 
 ### Requirement: Hidden until there is a reading
 The pill SHALL be hidden while no reading of the 5-hour window is known, such as on an API key or before any of the mod's sessions on the computer got a response, and once the window's reset time has passed, until a reading of the next window arrives.

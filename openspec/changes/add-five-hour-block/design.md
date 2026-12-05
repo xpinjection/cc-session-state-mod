@@ -2,7 +2,7 @@
 
 ## Context
 
-See proposal.md for why. The band (`src/band.tsx`) asks each block in `src/blocks.ts` for a pill and lays them out. The context block (`src/context/`) and the cache block (`src/cache/`) each keep one value with the conversation, written through a helper that always passes `lasts: "transcript"`. This change adds `src/five-hour/` after them. Unlike them, it keeps nothing with the conversation: the 5-hour limit belongs to the account, not to a conversation.
+See proposal.md for why. The band (`src/band.tsx`) asks each block in `src/blocks.ts` for a pill and lays them out. The context block (`src/context/`) and the cache block (`src/cache/`) each keep one value with the conversation, written through a helper that always passes `lasts: "transcript"`. This change adds `src/five-hour/`, drawn between them. Unlike them, it keeps nothing with the conversation: the 5-hour limit belongs to the account, not to a conversation.
 
 The reference mod (`augiefra/claude-mods`, token-weather-usage) draws the 5-hour window as one of its "limit gauges", beside the 7-day window and a gateway's spend limit. It keeps all windows under one `$.store` key, `limits`, as `{ at, list }`. A `session.measure` hook that sees `rateLimits` change writes this session's reading unless the stored one is newer by `at`. At `session.start` and every minute, each session takes the stored reading when it is newer than its own and redraws. Drawing reads only a module variable. A window whose reset time has passed is hidden. Its pill is a gauge icon, `5h`, a 68 px bar with the gap to the time passed hatched, the share, and a clock icon with the time left. The tone is green, yellow when the share used runs ahead of the time passed, and red beyond 15 points or from 90% used. The card gives the reset time. The writes read, then set without `ifVersion`, so two sessions can race. Its `$.store.set` in the `session.measure` hook is not guarded, so a refused write fails the hook before `next(e)`. And the stored list's items are not checked.
 
@@ -40,12 +40,16 @@ src/five-hour/view.ts    pure: reading + now -> hidden, or tone, texts, bar geom
 src/five-hour/format.ts  share rounded down, time left, points
 src/five-hour/bar.ts     the bar as SVG, per tone, and the tints
 src/five-hour/pill.tsx   draws the view as a Pill and arms the timer
-src/blocks.ts            one more line, after cachePill
+src/blocks.ts            one more line, between contextPill and cachePill
 src/testkit.ts           an in-memory $.store stand-in
 types/index.d.ts         the session value `fiveHour`
 ```
 
 Clock times use the cache block's `clockTime` (`src/cache/format.ts`), imported as it is, as the cache block imports the context block's `short`. Alternative: move both to a shared module first. Rejected for this change: it would touch two blocks for no change in behavior.
+
+### Place in the band
+
+Second, between the context pill and the cache pill. The cache pill changes width with its state (`47 min`, `4 min · 741k at stake`, `model changed · 741k to rewrite`, the `missed` mark) and hides and shows, while the 5-hour pill keeps nearly one width. Ahead of the cache pill it stays in place, and only the cache pill, last, moves. The cache pill comes right after it, or right after the context pill while it is hidden. Asked for in the walk-through (task 6.2). Alternative: after the cache pill, as first planned. Rejected: each change of the cache pill's width moved the 5-hour pill.
 
 ### The reading
 
