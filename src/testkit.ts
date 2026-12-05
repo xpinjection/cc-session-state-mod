@@ -1,9 +1,9 @@
 // Shared fixtures for the mod's tests: what the engine answers beneath the
 // plugin, and the band's site as a surface mounts it. Imported by tests only.
-import type { On, SessionContextUsage, SessionMessage, SessionPromptCache } from 'claude-code'
+import type { On, SessionContextUsage, SessionMeasureInput, SessionMessage, SessionPromptCache } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 
-import type { Cache, Reading } from '../types'
+import type { Cache, FiveHourReading, Reading } from '../types'
 
 /** The band above the prompt, as a surface asks the plugin to draw it. */
 export const BAND = {
@@ -321,4 +321,131 @@ export function restoredKept(on: On, value: unknown) {
 /** A slash command as the person runs it from the prompt box: `/command args`. */
 export function slash(command: string, args = '') {
   return { command, args, origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } } as const
+}
+
+/** The mod's store as the stand-in holds it, and the switches a test turns. */
+export type StoreStandIn = {
+  /** The value under `key`, as a session would read it back; undefined when unset. */
+  value: (key: string) => unknown
+  /** The version `key` stands at: 0 while unset, one more at each write. */
+  version: (key: string) => number
+  /** Another session's plain write of `key`, as if it had written the file. */
+  put: (key: string, value: unknown) => void
+  /** While true, every read rejects, as a store that cannot be read. */
+  isReadRefused: boolean
+  /** While true, every write rejects, as one that cannot get the store's lock. */
+  isWriteRefused: boolean
+  /** Runs once, just before the next write is judged: where a test puts another session's write. */
+  beforeWrite: (() => void) | undefined
+  /** Every write the plugin asked for, landed or not, in order. */
+  writes: { key: string; value: unknown; ifVersion?: number; isSet: boolean }[]
+}
+
+/**
+ * Stands for the mod's store beneath the plugin, in memory: reads, versioned
+ * or not, writes, conditional or not, `seed` held at the start (each at version 1), and
+ * switches that make reads or writes reject. `mock.store` has no switches.
+ */
+export function store(on: On, seed: Readonly<Record<string, unknown>> = {}): StoreStandIn {
+  const entries = new Map<string, { value: unknown; version: number }>()
+  const asJson = (value: unknown): unknown => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)))
+  for (const [key, value] of Object.entries(seed)) entries.set(key, { value: asJson(value), version: 1 })
+  const write = (key: string, value: unknown) =>
+    entries.set(key, { value: asJson(value), version: (entries.get(key)?.version ?? 0) + 1 })
+
+  const held: StoreStandIn = {
+    value: key => asJson(entries.get(key)?.value),
+    version: key => entries.get(key)?.version ?? 0,
+    put: write,
+    isReadRefused: false,
+    isWriteRefused: false,
+    beforeWrite: undefined,
+    writes: [],
+  }
+
+  on('store.get', (_, e) => {
+    if (held.isReadRefused) return { deny: 'the store cannot be read' }
+    const entry = entries.get(e.key)
+    const value = asJson(entry?.value)
+    return e.isVersioned === true ? { value, version: entry?.version ?? 0 } : { value }
+  })
+  on('store.set', (_, e) => {
+    if (held.isWriteRefused) return { deny: 'the store is locked' }
+    const before = held.beforeWrite
+    held.beforeWrite = undefined
+    before?.()
+    const version = entries.get(e.key)?.version ?? 0
+    const isSet = e.ifVersion === undefined || e.ifVersion === version
+    held.writes.push({ key: e.key, value: asJson(e.value), ...(e.ifVersion === undefined ? {} : { ifVersion: e.ifVersion }), isSet })
+    if (isSet) write(e.key, e.value)
+    if (e.ifVersion === undefined) return { value: undefined }
+    return { value: { isSet, version: entries.get(e.key)?.version ?? 0 } }
+  })
+  return held
+}
+
+/** A well-formed 5-hour reading: 45% of a window resetting at `resetsAt`, read at `at`. */
+export function fiveHour(fields: Partial<FiveHourReading> = {}): FiveHourReading {
+  return { percentUsed: 45, resetsAt: 2 * 3_600_000, at: 0, ...fields }
+}
+
+/**
+ * A measurement whose rate limits hold a 5-hour window of `percentUsed`
+ * resetting at `resetsAt` (in milliseconds), beside a weekly one.
+ */
+export function measured(percentUsed: number, resetsAt: number): SessionMeasureInput {
+  return {
+    context: { window: 266_000 },
+    rateLimits: [
+      { kind: 'five_hour', percentUsed, resetsAt: new Date(resetsAt).toISOString() },
+      { kind: 'seven_day', percentUsed: 6, resetsAt: new Date(resetsAt + 5 * 86_400_000).toISOString() },
+    ],
+    changed: ['rateLimits'],
+  }
+}
+
+/** What the 5-hour pill shows on the desktop app, or null when it is hidden. */
+export type FiveHourShown = {
+  /** The parts' texts, left to right: `5h`, the share, the time left. */
+  texts: string[]
+  /** The share's theme color: `warning` (amber), `error` (red) or none. */
+  color: unknown
+  /** The bar's SVG source and what it says. */
+  bar: string
+  alt: unknown
+  /** The pill's fill. */
+  fill: unknown
+  card: string[]
+  /** Whether the card is hidden until the pill is hovered. */
+  isCardOnHover: boolean
+}
+
+/** Mounts the band on the desktop app and reads the 5-hour pill. */
+export async function fiveHourShown($: Engine): Promise<FiveHourShown | null> {
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const tree = await ui.drawn()
+  await ui.unmount()
+  const [pill] = elementsOf(tree, el => el.props?.key === 'five-hour')
+  if (pill === undefined) return null
+  const children = (pill.children ?? []).filter((child): child is Drawn => typeof child === 'object' && child !== null)
+  const texts = children.filter(child => child.type === 'Text')
+  const svg = children.find(child => child.type === 'Svg')
+  const [card] = elementsOf(pill, el => el.props?.position === 'absolute')
+  return {
+    texts: texts.map(textOf),
+    color: texts[1]?.props?.color,
+    bar: String(svg?.props?.source),
+    alt: svg?.props?.alt,
+    fill: pill.props?.backgroundColor,
+    card: elementsOf(card, el => el.type === 'Text').map(textOf),
+    isCardOnHover: card?.props?.display === 'none' && card.hover?.display === 'flex',
+  }
+}
+
+/** The keys of the pills the band shows on the desktop app, in order. */
+export async function pillKeys($: Engine): Promise<unknown[]> {
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const tree = await ui.drawn()
+  await ui.unmount()
+  return elementsOf(tree, el => el.props?.borderStyle === 'round' && el.props?.key !== undefined).map(el => el.props?.key)
 }

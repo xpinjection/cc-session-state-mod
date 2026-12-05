@@ -11,6 +11,7 @@ The repository root is the plugin `session-state`: `.claude-plugin/plugin.json`,
 - `src/band.tsx` draws the band: one `AbovePrompt` row of pills on the desktop surface only.
 - `src/blocks.ts` lists the blocks in the order their pills show. A new block is a folder under `src/` (as `src/context/`) plus one line in `blocks.ts`; it returns a `Pill` description or `null`.
 - A block declares its kept values in `types/index.d.ts` and writes them through one helper that always passes `lasts: "transcript"`; it checks every value the engine restores before use.
+- A value that belongs to the account, not to the conversation, is a session value written without `lasts`, through a helper of its own that says why, and shared among sessions through `$.store`: the five-hour block's `fiveHour` (add-five-hour-block).
 - `src/testkit.ts` holds the shared test fixtures.
 
 ## Git workflow
@@ -57,7 +58,8 @@ npx -p typescript tsc -p .       # type-check; TypeScript is not installed globa
 
 ### Tests
 
-- The test kit answers nothing beneath the plugin but `$.state`, `ui.render` and `session.append`. Every other `$` call a hook or drawing makes needs a test hook: `session.usage`, `session.id`, `session.model`, `session.measure`, `command.run`, `ui.invalidate` (answer `{ value: undefined }`), and the clock through `mock.clock`, which also holds `$.clock.after` timers until `advance`. `src/testkit.ts` has stand-ins: `quiet`, `engine`, `cacheEngine`, `requests`, `resultOf`, `slash`.
+- The test kit answers nothing beneath the plugin but `$.state`, `ui.render` and `session.append`. Every other `$` call a hook or drawing makes needs a test hook: `session.usage`, `session.id`, `session.model`, `session.measure`, `command.run`, `ui.invalidate` (answer `{ value: undefined }`), and the clock through `mock.clock`, which also holds `$.clock.after` timers until `advance`. `src/testkit.ts` has stand-ins: `quiet`, `engine`, `cacheEngine`, `requests`, `resultOf`, `slash`, and `store`, an in-memory `$.store` with versioned reads, conditional writes, a seed and switches that make reads or writes reject (`mock.store` has no switches).
+- A test's own hooks make no calls on `$`: a test hook's `$.store.get` is refused, since the test file's scan lists no calls. Drive the store through the plugin's own calls, as `src/testkit.test.ts` does (add-five-hour-block).
 - A pill that makes a new `$` call while drawing breaks every band test whose stand-in does not answer it: read the cheap values first and return early while hidden.
 - Read a `turn.step` stream's result as the generator's return value (`resultOf`); `stream.result` came back undefined. A test's `$.command.run` takes the full input, `origin` and `presentation` included (`slash`).
 
@@ -79,10 +81,15 @@ Seen in the app (Claude Code 2.1.335). The change named at the end of each line 
 - Claude Code keeps `lastMissCauses` through the hits after a miss, and gives none for a new process's first request (add-cache-block).
 - A `session.measure` raised while a response arrives carries the `promptCache` from before that request; the figures it left come with the next measurement, at the latest right after `turn.complete`. None is raised when `expiresAt` moves on its own, at expiry, or when `recacheTokens` goes about ten seconds after a compaction (add-cache-block).
 - `Intl.DateTimeFormat` works in the mod and formats in the computer's time zone; `$.clock.now()` equals `Date.now()` (add-cache-block).
+- `$.session.usage().rateLimits` is empty in every new process (a new session, a restart, a resume, a rewind, a branch) until its first response; a hot reload keeps it. Each process reports its own last response's reading, so open sessions show different shares at once (add-five-hour-block).
+- A `session.measure` raised as a response arrives carries that response's `rateLimits`, unlike `promptCache`, and each main-thread turn raises one more at `turn.complete`. A subagent's requests raise none (add-five-hour-block).
+- A rate-limit window's `resetsAt` is a whole minute and stays the same through the window (add-five-hour-block).
+- `$.store` is one file for every desktop session of the mod (`~/.claude/plugins/store/session-state_inline-<hash>.json`) and keeps its keys through a restart. Nothing tells a session that another wrote; it sees the write at its next read (add-five-hour-block).
+- An app quit may end a process with no `session.end` (add-five-hour-block).
 
 ### Probes and diagnosis
 
-- A live probe logs one JSONL file per process outside the repo (the session's scratchpad) with `$.fs.write`, rewriting the whole file: a write inside the repo reloads the mod. Register it first in `src/index.ts` so its hooks are outermost, give each a matcher of its own, and log the session id. Probe each swap (rewind, branch) from an ordinary point as well as after `/compact`: the two behave differently.
+- A live probe logs one JSONL file per process outside the repo (the session's scratchpad) with `$.fs.write`, rewriting the whole file: a write inside the repo reloads the mod. Register it first in `src/index.ts` so its hooks are outermost, give each a matcher of its own, and log the session id. Probe each swap (rewind, branch) from an ordinary point as well as after `/compact`: the two behave differently. The session that removes a probe keeps running it until its turn ends, so clear the probe's store keys after that (add-five-hour-block).
 - To see what the user saw, read the session's transcript, `~/.claude/projects/<project>/<session-id>.jsonl`: kept values are `pluginRow` rows named `state:kept`, each response's cache counts are in its `usage`, and a fork begins with a `derived-from` record.
 
 ### Validator rules tsc does not catch

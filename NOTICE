@@ -9,3 +9,9 @@ https://github.com/anthropics/claude-code-playground, Copyright 2026 Anthropic
 PBC, licensed under the Apache License, Version 2.0.
 Changes: the icons are built per weather band in TypeScript, the band names and
 thresholds follow this mod's own spec.
+
+The 5-hour pill's bar (src/five-hour/bar.ts) is drawn for this mod after the
+limit gauge of the same token-weather-usage mod (Apache License, Version 2.0):
+a rounded track, solid to the lesser of the share used and the share of the
+window passed, hatched to the greater. No code is copied; the sizes, colors and
+SVG are this mod's own.

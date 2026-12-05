@@ -81,8 +81,23 @@ export type Cache = {
   sessionId: string
 }
 
+/**
+ * The latest reading of the account's 5-hour rate-limit window that any of
+ * the mod's sessions on the computer took. Shared through the mod's store
+ * (key `fiveHour`) and held as a session value without `lasts`: it belongs
+ * to the account, not to a conversation.
+ */
+export type FiveHourReading = {
+  /** The share of the window used, 0 to 100, as Claude Code reports it. */
+  percentUsed: number
+  /** When the window resets, in `$.clock.now()`'s milliseconds. */
+  resetsAt: number
+  /** When a session took the reading, in `$.clock.now()`'s milliseconds. */
+  at: number
+}
+
 declare module 'claude-code' {
   interface PluginState {
-    'session-state': { reading: Reading | null; cache: Cache | null }
+    'session-state': { reading: Reading | null; cache: Cache | null; fiveHour: FiveHourReading | null }
   }
 }

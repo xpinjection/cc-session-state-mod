@@ -2,7 +2,19 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import type { On } from 'claude-code'
 
-import { BAND, cache, cacheEngine, cacheShown, elementsOf, promptCache, reading, restoredKept, type CacheWorld } from '../testkit'
+import {
+  BAND,
+  cache,
+  cacheEngine,
+  cacheShown,
+  elementsOf,
+  fiveHour,
+  pillKeys,
+  promptCache,
+  reading,
+  restoredKept,
+  type CacheWorld,
+} from '../testkit'
 import { LOOKS } from './hourglass'
 
 const world = (fields: Partial<CacheWorld> = {}): CacheWorld => ({
@@ -29,6 +41,21 @@ test('the cache pill is drawn right of the context pill', async ($, on) => {
 
   const keys = elementsOf(tree, el => el.props?.key === 'context' || el.props?.key === 'cache').map(el => el.props?.key)
   expect(keys).toEqual(['context', 'cache'])
+})
+
+test('with the 5-hour pill shown, the cache pill is drawn right of it', async ($, on) => {
+  on('state.get', { plugin: 'session-state', key: 'reading' }, () => ({ value: { value: reading(), version: 1 } }))
+  on('state.get', { plugin: 'session-state', key: 'fiveHour' }, () => ({ value: { value: fiveHour(), version: 1 } }))
+  figures(on, { promptCache: promptCache() })
+
+  expect(await pillKeys($)).toEqual(['context', 'five-hour', 'cache'])
+})
+
+test('while the 5-hour pill is hidden, the cache pill is drawn right after the context pill', async ($, on) => {
+  on('state.get', { plugin: 'session-state', key: 'reading' }, () => ({ value: { value: reading(), version: 1 } }))
+  figures(on, { promptCache: promptCache() })
+
+  expect(await pillKeys($)).toEqual(['context', 'cache'])
 })
 
 test('the pill is hidden before the first response', async ($, on) => {
