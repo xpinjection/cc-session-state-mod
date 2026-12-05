@@ -1,6 +1,6 @@
 # cc-session-state-mod
 
-A Claude Code mod for the Claude desktop app. It draws a small band above the prompt box that shows the session's state at a glance, one pill per block, and will offer actions on the session from there. It draws nothing in the terminal.
+A Claude Code mod for the Claude desktop app. It draws a small band above the prompt box that shows the session's state at a glance, one pill per block, and offers actions on the session from there: for now, opening a subagent's transcript. It draws nothing in the terminal.
 
 The mod is built one block at a time, each planned as an OpenSpec change under `openspec/changes/`; `openspec/specs/` describes how it behaves today.
 
@@ -48,6 +48,27 @@ The pill counts tokens only. It shows no dollars: Claude Code gives mods no pric
 
 It follows the main conversation only: subagents change nothing. It appears with the first response of a session and stays hidden with prompt caching off. A request counts as a miss when it read from the cache less than three quarters of what the previous main request had cached; the first request of a conversation, and the first after a compaction, never do. The pill counts down by itself, and the model warning shows as soon as `/model` runs, which the app's model picker does. After an app restart, a resume, a rewind or a branch, Claude Code reports the cache only with the next response. Until then, after a restart or a resume, the pill shows the cache as the last response left it (its card says so): the time left, or expired once that has passed. After a rewind or a branch it shows only a kept `missed` mark, or nothing, since the time kept at that point is only a lower bound. A rewind or a branch usually keeps the cache; when its first request writes the conversation again, that shows as a miss with the cause unknown.
 
+## The subagents pill
+
+Last in the band, right after the cache pill. It shows the subagents the main conversation started: a robot, how many, and how many are still active, such as `7 · 2 active`, or `7` once all have ended. It is hidden until the conversation's first subagent.
+
+- It counts each Agent call of the main conversation that started an agent, and an agent Claude Code lists as started from the main conversation with no Agent call (a plugin's, say) while it is listed. An agent's own subagents, teammates and a workflow's agents do not count.
+- An agent is active while it waits to start, runs, or waits on work of its own.
+
+Hover the pill for a card: `7 subagents · 2 active`, then each active agent, newest first, then the five ended agents that started last, newest first, then how many earlier ones it leaves out (`… 3 earlier`). Each agent's line gives its type, model, time and context size: `Explore · Haiku 5.5 · 2 min · 38k (19%)` while it runs, `web-fetch · Haiku 5.5 · took 1 min · 64.7k` once it has ended (`failed after` or `stopped after` when it did not complete). Times are rounded down: `45 s`, `2 min`, `1h 5m`. Under the line, dimmed, the task's short description, and while it runs, its progress label when that says something else.
+
+The line of each agent started in the running Claude Code session ends with an `open` button that shows that agent's transcript in the app, as a click on its row in Background tasks does, whether the agent still runs or ended long ago. Agents read from the transcript after an app restart, a resume, a rewind or a branch have no button, since Claude Code no longer knows them. The button adds nothing to the conversation.
+
+The pill updates as agents start and end, and every 5 seconds while one is active.
+
+To know which agents ran, the mod reads the main conversation's transcript through Claude Code: the whole of it once in each new Claude Code process, then only the newest rows. It adds what Claude Code lists of the agents while it lists them. What it read is kept only for the running session. So:
+
+- After a rewind, a branch or a resume, the pill counts the agents of the conversation as it then stands.
+- After a compaction the running session keeps every agent it read. Once Claude Code starts again (an app restart, a resume, a rewind or a branch), the pill counts only the agents started since the compaction, since the transcript Claude Code reads no longer holds the earlier ones.
+- An agent's end reaches the transcript only when the main conversation is idle. For an agent that ends during a turn, the pill keeps the end, time and context size Claude Code last listed for it; after Claude Code starts again, that agent's line shows no time.
+
+The robot follows the agents pill of the token-weather-usage mod in [augiefra/claude-mods](https://github.com/augiefra/claude-mods) (Apache-2.0), which shows one; it is drawn for this mod. See `NOTICE`.
+
 ## What the mod keeps
 
 The mod keeps two small values with the conversation itself:
@@ -58,6 +79,8 @@ The mod keeps two small values with the conversation itself:
 Claude Code stores each value in the session's transcript as a notice with no text, at most once per turn. The model never reads them, so they add nothing to the context the mod measures, and you do not see them in the conversation. That is how a rewind, a branch, a reload or a restart brings back the right reading and the right `missed` mark.
 
 Besides those, the mod keeps one small value in its own store, a JSON file of the plugin's under Claude Code's configuration folder (`~/.claude/plugins/store/`): the latest 5-hour limit reading, its share used, its reset time and when it was taken. Every session of the mod on the computer reads and writes it, which is how they share the reading; nothing from the conversation goes there, and the model never reads it.
+
+For the subagents pill the mod reads the main conversation's transcript through Claude Code. What it read, with what Claude Code listed of the ended agents, is kept only for the running session: never with the conversation, in the store or anywhere else, and the model never reads it.
 
 The mod keeps nothing else: no other files, no settings, and it makes no network requests. The transcript and the store's file can be read and edited by anyone with access to them, so the mod checks every value that comes back before using it.
 

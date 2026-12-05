@@ -5,7 +5,7 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
-import { measured, store } from './testkit'
+import { launchRow, listedAgent, measured, notificationRow, store, subagentsSession, subagentsShown, textRow } from './testkit'
 
 const HOUR = 3_600_000
 
@@ -77,4 +77,63 @@ test('values read back as JSON, as the store keeps them', async ($, on) => {
   const read = held.value('other') as Record<string, unknown>
   read.at = 2
   expect(held.value('other')).toEqual({ at: 1 })
+})
+
+// The transcript and agent list stand-ins. A test's `$` has no
+// `session.messages` or `agent.list`, so the subagents block's own reads drive
+// them: its first read at once after the first drawing, and a read at once
+// after an agent's turn.
+
+test('a full read gives each row its uuid, and an after read only the newer rows', async ($, on) => {
+  const session = subagentsSession($, on, [textRow('user', 'Look around.'), launchRow('a1')])
+  await session.draw()
+  await session.advance(0)
+
+  expect(session.held.reads).toEqual([{ last: 4096 }])
+  expect(session.value()).toMatchObject({ lastRow: 'row-2', isRead: true })
+  expect(session.value()?.agents.map(agent => agent.id)).toEqual(['a1'])
+
+  session.held.add(notificationRow('a1', 'completed', 40_000, 8_000), launchRow('a2'))
+  await session.agentTurn('a1')
+  await session.advance(0)
+
+  expect(session.held.reads).toEqual([{ last: 4096 }, { after: 'row-2' }])
+  expect(session.value()?.lastRow).toBe('row-4')
+  expect(session.value()?.agents.map(agent => [agent.id, agent.end])).toEqual([
+    ['a1', 'completed'],
+    ['a2', null],
+  ])
+})
+
+test('an after read from a row that is gone answers a deny, and the block reads in full', async ($, on) => {
+  const session = subagentsSession($, on, [textRow('user', 'Look around.'), launchRow('a1')])
+  await session.draw()
+  await session.advance(0)
+
+  session.held.gone.add('row-2')
+  session.held.add(launchRow('a2'))
+  await session.agentTurn('a1')
+  await session.advance(0)
+
+  expect(session.held.reads).toEqual([{ last: 4096 }, { after: 'row-2' }, { last: 4096 }])
+  expect(session.value()?.agents.map(agent => agent.id)).toEqual(['a1', 'a2'])
+})
+
+test('the switches make transcript reads and the agent list reject', async ($, on) => {
+  const session = subagentsSession($, on, [textRow('user', 'Look around.'), launchRow('a1')])
+  session.held.list = [listedAgent({ id: 'a1' })]
+  session.held.isReadRefused = true
+  session.held.isListRefused = true
+  await session.draw()
+  await session.advance(0)
+
+  expect(session.value()).toMatchObject({ agents: [], isRead: false })
+
+  session.held.isReadRefused = false
+  await session.agentTurn('a1')
+  await session.advance(0)
+
+  expect(session.value()).toMatchObject({ isRead: true })
+  // The list rejects, so the agent it would show running reads as ended.
+  expect((await subagentsShown($))?.texts).toEqual(['1'])
 })

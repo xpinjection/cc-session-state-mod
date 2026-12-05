@@ -153,3 +153,37 @@ test('a pill with no card lines draws without a card', async ($, on) => {
 
   expect(pill?.children).toEqual([expect.objectContaining({ type: 'Text', children: ['bare'] })])
 })
+
+test("a card line's button is drawn dim at the end of its line", async ($, on) => {
+  quiet(on)
+  // Stands for a block whose card lines hold buttons: drawn where the band is.
+  on('ui.render', { component: 'AbovePrompt' }, ($, e) => {
+    const ui = $.ui.resolve({ ...e, surface: 'desktop' })
+    return drawPill(ui, {
+      key: 'buttons',
+      tint: { fill: 'rgba(0,0,0,0.1)', outline: 'rgba(0,0,0,0.3)' },
+      parts: [<ui.Text>buttons</ui.Text>],
+      card: [
+        { text: 'Heading' },
+        { text: 'First line', button: { key: 'open:1', label: 'open', onPress: () => undefined } },
+        { text: 'A detail', isDim: true },
+      ],
+    })
+  })
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const [pill] = elementsOf(await ui.drawn(), el => el.props?.key === 'buttons')
+  const [card] = elementsOf(pill, el => el.props?.position === 'absolute')
+  const lines = (card?.children ?? []) as { type?: string; props?: Record<string, unknown>; children?: unknown[] }[]
+
+  expect(lines.map(line => line.type)).toEqual(['Text', 'Box', 'Text'])
+  expect(lines[1]?.props).toMatchObject({ flexDirection: 'row', alignItems: 'center' })
+  expect(lines[1]?.children).toEqual([
+    expect.objectContaining({ type: 'Text', children: ['First line'] }),
+    expect.objectContaining({ type: 'Button', props: expect.objectContaining({ key: 'open:1', label: 'open', dimColor: true }) }),
+  ])
+  // The pill's own parts hold no button.
+  expect((pill?.children ?? []).filter(child => (child as { type?: string }).type === 'Button')).toEqual([])
+
+  await ui.unmount()
+})

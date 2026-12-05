@@ -1,9 +1,9 @@
 // Shared fixtures for the mod's tests: what the engine answers beneath the
 // plugin, and the band's site as a surface mounts it. Imported by tests only.
-import type { On, SessionContextUsage, SessionMeasureInput, SessionMessage, SessionPromptCache } from 'claude-code'
-import type { Engine } from 'claude-code/testing'
+import type { AgentInfo, AgentSpawnInput, On, SessionContextUsage, SessionMeasureInput, SessionMessage, SessionPromptCache } from 'claude-code'
+import { mock, type Engine, type MockClock } from 'claude-code/testing'
 
-import type { Cache, FiveHourReading, Reading } from '../types'
+import type { Cache, FiveHourReading, Reading, SubagentRecord, Subagents } from '../types'
 
 /** The band above the prompt, as a surface asks the plugin to draw it. */
 export const BAND = {
@@ -448,4 +448,311 @@ export async function pillKeys($: Engine): Promise<unknown[]> {
   const tree = await ui.drawn()
   await ui.unmount()
   return elementsOf(tree, el => el.props?.borderStyle === 'round' && el.props?.key !== undefined).map(el => el.props?.key)
+}
+
+/**
+ * A subagent as `$.agent.list()` lists it: by default a running Explore agent
+ * on Haiku the main conversation started at 0, with no token reading yet.
+ */
+export function listedAgent(fields: Partial<AgentInfo> = {}): AgentInfo {
+  return {
+    id: 'agent-1',
+    description: 'Find the agent API',
+    type: 'Explore',
+    status: 'running',
+    kind: 'local_agent',
+    taskStatus: 'running',
+    label: fields.description ?? 'Find the agent API',
+    startTime: 0,
+    cwd: '/project',
+    model: 'claude-haiku-5-5',
+    contextWindowSize: 200_000,
+    tokenCount: 0,
+    tokenSamples: [],
+    hasRow: true,
+    ...fields,
+  }
+}
+
+/** One agent as the subagents block holds it: by default an Explore agent with no end known. */
+export function subagent(fields: Partial<SubagentRecord> = {}): SubagentRecord {
+  return {
+    id: 'agent-1',
+    type: 'Explore',
+    description: 'Find the agent API',
+    model: 'claude-haiku-5-5',
+    end: null,
+    tookMs: null,
+    tokens: null,
+    ...fields,
+  }
+}
+
+/** The subagents block's session value: by default read, with no agent. */
+export function subagents(fields: Partial<Subagents> = {}): Subagents {
+  return { agents: [], lastRow: 'row-0', isRead: true, hasSpawned: false, endedAt: {}, startedIds: [], ...fields }
+}
+
+/** A plain row of the main conversation: a prompt or an answer. */
+export function textRow(role: 'user' | 'assistant', text: string): SessionMessage {
+  return { role, text, toolUses: [] }
+}
+
+/**
+ * The assistant row of an Agent call that launched agent `id` in the
+ * background, as the desktop app's Agent tool does (transcript `a6548be4…`).
+ */
+export function launchRow(
+  id: string,
+  fields: { description?: string; type?: string; model?: string } = {},
+): SessionMessage {
+  const description = fields.description ?? `Task of ${id}`
+  return {
+    role: 'assistant',
+    text: '',
+    toolUses: [
+      {
+        tool_use_id: `toolu_${id}`,
+        tool: 'Agent',
+        input: { description, subagent_type: fields.type ?? 'Explore', model: 'haiku', prompt: 'Do the task.' },
+        agentId: id,
+        result: {
+          isAsync: true,
+          status: 'async_launched',
+          agentId: id,
+          description,
+          resolvedModel: fields.model ?? 'claude-haiku-5-5',
+          outputFile: `C:\tasks\${id}.output`,
+          canReadOutputFile: true,
+          canContinueAgent: true,
+        },
+        text: 'Async agent launched successfully.',
+      },
+    ],
+  }
+}
+
+/**
+ * The user row of agent `id`'s task notification, as the main conversation
+ * gets it while idle (transcript `a6548be4…`): its status, final context size
+ * and time.
+ */
+export function notificationRow(id: string, status: string, tokens: number, durationMs: number): SessionMessage {
+  return textRow(
+    'user',
+    [
+      '<task-notification>',
+      `<task-id>${id}</task-id>`,
+      `<tool-use-id>toolu_${id}</tool-use-id>`,
+      `<output-file>C:\tasks\${id}.output</output-file>`,
+      `<status>${status}</status>`,
+      `<summary>Agent "Task of ${id}" finished</summary>`,
+      '<note>The same task-id may notify more than once.</note>',
+      '<result>The report.</result>',
+      `<usage><subagent_tokens>${tokens}</subagent_tokens><tool_uses>2</tool_uses><duration_ms>${durationMs}</duration_ms></usage>`,
+      '</task-notification>',
+    ].join('\n'),
+  )
+}
+
+/** The main conversation's transcript and the session's agents as the stand-ins hold them, and the switches a test turns. */
+export type AgentsStandIn = {
+  /** The transcript's rows, oldest first, each with its uuid (`row-1`, `row-2`, …). */
+  rows: SessionMessage[]
+  /** Adds rows at the end of the transcript, each given the next uuid. */
+  add: (...rows: SessionMessage[]) => void
+  /** What `$.agent.list()` answers. */
+  list: AgentInfo[]
+  /** Rows no longer read on from (cleared, rewound, left behind): an `after` one answers `{ deny }`. */
+  gone: Set<string>
+  /** While true, every transcript read rejects. */
+  isReadRefused: boolean
+  /** While true, `$.agent.list()` rejects. */
+  isListRefused: boolean
+  /** Every transcript read the plugin asked for, as it asked. */
+  reads: { last?: number; after?: string }[]
+}
+
+/**
+ * Stands for the engine's `$.agent.list()` and `$.session.messages()` beneath
+ * the plugin: the main conversation's rows from `rows`, ranged reads (`last`,
+ * `after`) giving each row its uuid, a plain read none; an `after` from a row
+ * that is gone or unknown answers `{ deny }`; switches make either reject.
+ */
+export function agents(on: On, rows: readonly SessionMessage[] = []): AgentsStandIn {
+  let next = 0
+  const held: AgentsStandIn = {
+    rows: [],
+    add: (...added) => {
+      for (const row of added) {
+        next += 1
+        held.rows.push({ ...row, uuid: `row-${next}` })
+      }
+    },
+    list: [],
+    gone: new Set(),
+    isReadRefused: false,
+    isListRefused: false,
+    reads: [],
+  }
+  held.add(...rows)
+
+  on('session.messages', (_, e) => {
+    held.reads.push({ ...(e.last === undefined ? {} : { last: e.last }), ...(e.after === undefined ? {} : { after: e.after }) })
+    if (held.isReadRefused) return { deny: 'the transcript cannot be read' }
+    if (e.after !== undefined) {
+      const index = held.rows.findIndex(row => row.uuid === e.after)
+      if (index < 0 || held.gone.has(e.after)) return { value: { deny: `no row ${e.after} to read on from` } }
+      return { value: held.rows.slice(index + 1) }
+    }
+    if (e.last !== undefined) return { value: held.rows.slice(-e.last) }
+    return { value: held.rows.map(({ uuid: _uuid, ...row }) => row) }
+  })
+  on('agent.list', () => (held.isListRefused ? { deny: 'the agents cannot be listed' } : { value: held.list }))
+  return held
+}
+
+/** One line of a hover card as drawn: its text, whether dim, and its button's key and label, if any. */
+export type ShownLine = { text: string; isDim: boolean; button?: { key: unknown; label: unknown; isDim: boolean } }
+
+/** What the subagents pill shows on the desktop app, or null when it is hidden. */
+export type SubagentsShown = {
+  /** The parts' texts, left to right: the count, then `· 2 active` while any is. */
+  texts: string[]
+  /** The robot's SVG source and what it says. */
+  icon: string
+  alt: unknown
+  /** The pill's fill. */
+  fill: unknown
+  card: ShownLine[]
+  /** Whether the card is hidden until the pill is hovered. */
+  isCardOnHover: boolean
+}
+
+/** Reads one drawn card line: a Text alone, or a row of a Text and a Button. */
+function shownLine(element: Drawn): ShownLine {
+  const [line] = element.type === 'Text' ? [element] : elementsOf(element, el => el.type === 'Text')
+  const [button] = elementsOf(element, el => el.type === 'Button')
+  return {
+    text: textOf(line),
+    isDim: line?.props?.dimColor === true,
+    ...(button === undefined
+      ? {}
+      : { button: { key: button.props?.key, label: button.props?.label, isDim: button.props?.dimColor === true } }),
+  }
+}
+
+/** Mounts the band on the desktop app and reads the subagents pill. */
+export async function subagentsShown($: Engine): Promise<SubagentsShown | null> {
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const tree = await ui.drawn()
+  await ui.unmount()
+  const [pill] = elementsOf(tree, el => el.props?.key === 'subagents')
+  if (pill === undefined) return null
+  const children = (pill.children ?? []).filter((child): child is Drawn => typeof child === 'object' && child !== null)
+  const svg = children.find(child => child.type === 'Svg')
+  const [card] = elementsOf(pill, el => el.props?.position === 'absolute')
+  const lines = (card?.children ?? []).filter((child): child is Drawn => typeof child === 'object' && child !== null)
+  return {
+    texts: children.filter(child => child.type === 'Text').map(textOf),
+    icon: String(svg?.props?.source),
+    alt: svg?.props?.alt,
+    fill: pill.props?.backgroundColor,
+    card: lines.map(shownLine),
+    isCardOnHover: card?.props?.display === 'none' && card.hover?.display === 'flex',
+  }
+}
+
+/** A spawn of an Explore agent by the main conversation, as Claude Code raises it; `toolu_<id>` names the agent the engine starts. */
+export function spawnOf(id: string, fields: Partial<AgentSpawnInput> = {}): AgentSpawnInput {
+  return {
+    tool_use_id: `toolu_${id}`,
+    prompt: 'Do the task.',
+    description: `Task of ${id}`,
+    subagentType: 'Explore',
+    provider: { plugin: 'engine', tier: 'core' },
+    model: 'haiku',
+    parentModel: 'claude-opus-5-5',
+    background: true,
+    fork: false,
+    ...fields,
+  }
+}
+
+/** A session as the subagents block sees it, with what the test drives and reads. */
+export type SubagentsSession = {
+  /** The transcript and the agent list beneath the plugin. */
+  held: AgentsStandIn
+  clock: MockClock
+  /** When each redraw the plugin asked for came. */
+  redraws: number[]
+  /** Each write of the session value: its value and `lasts`. */
+  values: { value: Subagents | null; lasts: unknown }[]
+  /** The session value as last written; null before any write. */
+  value: () => Subagents | null
+  /** Each agent `$.ui.view` was asked to show. */
+  views: (string | undefined)[]
+  /** What `$.ui.view` answers. */
+  viewAnswer: { deny?: string }
+  /** While true, the engine refuses every spawn. */
+  isSpawnRefused: boolean
+  /** Draws the band once, as the app does when it shows it. */
+  draw: () => Promise<void>
+  /** Raises an agent's start and resolves to its result. */
+  spawn: (input: AgentSpawnInput) => Promise<unknown>
+  /** Raises the end of agent `id`'s turn and resolves to its result. */
+  agentTurn: (id: string) => Promise<unknown>
+  /** Moves the clock on, firing the timers due. */
+  advance: (ms: number) => Promise<void>
+}
+
+/**
+ * The engine beneath a session at `now` whose main conversation's transcript
+ * holds `rows`: the clock, the transcript and agent list stand-ins, spawns
+ * the engine starts as `toolu_<id>` names them, the session's figures, and
+ * every redraw, session value write and view switch the plugin asks for.
+ */
+export function subagentsSession($: Engine, on: On, rows: readonly SessionMessage[] = [], now = 0): SubagentsSession {
+  quiet(on)
+  on('session.id', () => ({ value: 'session-1' }))
+  on('session.model', () => ({ value: 'claude-opus-5-5' }))
+  const clock = mock.clock(on, { now })
+  const held = agents(on, rows)
+  const redraws: number[] = []
+  on('ui.invalidate', (_, e) => {
+    if (e.event === 'ui.render') redraws.push(clock.now())
+    return { value: undefined }
+  })
+  const values: SubagentsSession['values'] = []
+  on('state.set', { plugin: 'session-state', key: 'subagents' }, (_, e, next) => {
+    values.push({ value: e.value as Subagents | null, lasts: e.lasts })
+    return next(e)
+  })
+  const session: SubagentsSession = {
+    held,
+    clock,
+    redraws,
+    values,
+    value: () => values.at(-1)?.value ?? null,
+    views: [],
+    viewAnswer: {},
+    isSpawnRefused: false,
+    draw: async () => {
+      const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+      await ui.drawn()
+      await ui.unmount()
+    },
+    spawn: input => $.agent.spawn(input),
+    agentTurn: id => $.turn.complete({ ...TURN, turnId: `turn-${id}`, agentId: id }),
+    advance: ms => clock.advance(ms),
+  }
+  on('ui.view', (_, e) => {
+    session.views.push(e.agentId)
+    return { value: session.viewAnswer.deny === undefined ? {} : { deny: session.viewAnswer.deny } }
+  })
+  on('agent.spawn', (_, e) =>
+    session.isSpawnRefused ? { deny: 'no agents here' } : { model: 'claude-haiku-5-5', agentId: e.tool_use_id.replace(/^toolu_/, '') },
+  )
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  return session
 }

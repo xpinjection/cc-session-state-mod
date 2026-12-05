@@ -13,7 +13,7 @@ These are the API facts this design leans on, from the typings of the build this
 - An Agent `toolUses` entry has `input` (`description`, `subagent_type`, `model`, `effort`), `agentId` (absent when refused before an agent started), `durationMs` (on a finished foreground run) and `result`, the tool's record. A foreground run's record: `status: 'completed'`, `agentType`, `resolvedModel`, `totalDurationMs`, `totalTokens`, `usage`. In transcript `82ad51ab…`, `totalTokens` (64,655) equals the last request's input, cache reads, cache writes and output added up: the agent's final context size. A background launch's record: `status: 'async_launched'`, `agentId`, `description`, `resolvedModel`, no duration or tokens. A remote launch has a `taskId` and no `agentId`. In the desktop app every agent the main conversation starts runs in the background, so its record is the launch's (Findings).
 - A background agent's end reaches the main conversation as a user row whose text holds `<task-notification>` with `<task-id>` (the agent's id), `<status>` (`completed` and, by the engine's statuses, `failed` or `killed`) and `<usage><subagent_tokens>…</subagent_tokens><tool_uses>…</tool_uses><duration_ms>…</duration_ms></usage>` (transcript `a6548be4…`). The same id may notify again after a resume. The text is written for the model; its form is no API. Seen in the app (Findings): only an end that comes while the main conversation is idle becomes such a row; one that comes during a main turn is stored as a `queued_command` attachment, which the read does not return. `<subagent_tokens>` is the agent's last `tokenCount`.
 - `agent.spawn` fires as an agent is about to start: `parentAgentId` (absent from main), `isTeammate`, `workflow`, `fork`, `resume`. An agent's `turn.complete` carries `e.agentId`.
-- `$.ui.view({ agentId })` puts that agent's transcript in the main view, as the person's switch from the tasks list does. It acts only in answer to the person's own input, and in an app only from a Button's own `onPress`; otherwise it resolves `{ deny }`, as for an agent the tasks list shows no row for. Seen in the app (Findings): pressed in the hover card, it resolved `{}` at once and the app showed the agent in its Background tasks panel.
+- `$.ui.view({ agentId })` puts that agent's transcript in the main view, as the person's switch from the tasks list does. It acts only in answer to the person's own input, and in an app only from a Button's own `onPress`; otherwise it resolves `{ deny }`, as for an agent the tasks list shows no row for. Seen in the app (Findings): pressed in the hover card, it resolved `{}` at once and the app showed the agent in its Background tasks panel, for any agent the running process started, listed or not; for an agent from an earlier process it answered `{ deny: 'no agent under that id' }`.
 - `/tasks` is the desktop app's own command: typed in its prompt it opens the Background tasks panel, but Claude Code has no such command, and `$.command.run({ command: 'tasks' })` rejects (Findings).
 - `$.state` without `lasts`: the session's value, held by the host. It survives a hot reload of the mod but not a new process. A `get` made while drawing subscribes the drawing, and a later `set` redraws it.
 
@@ -106,8 +106,9 @@ Subagents = {
   lastRow: string | null,     the uuid of the last row read
   isRead: boolean,            false after a failed read in a new process
   hasSpawned: boolean,        a main-conversation spawn was seen in this process
-  endedAt: Record<id, ms>     when an agent's turn.complete came, for its time
-}
+  endedAt: Record<id, ms>,    when an agent's turn.complete came, for its time
+  startedIds: string[]        the agents this process started or saw listed: the ones
+}                             `$.ui.view` can open
 SubagentRecord = { id, type, description, model: string | null,
                    end: 'completed' | 'failed' | 'stopped' | null,
                    tookMs: number | null, tokens: number | null }
@@ -166,10 +167,12 @@ Reading the value first and returning early keeps every existing band test free 
 
 ```
 card line   > Explore · Haiku 5.5 · 2 min · 38k   [open]
-              onPress -> $.ui.view({ agentId })   only where the list shows hasRow
+              onPress -> $.ui.view({ agentId })   only for an agent this process started
 ```
 
-Kept by the person after the prototype (task 1.1), in which both candidates were built. It goes straight to one agent's details: pressed in the hover card, `$.ui.view` resolved `{}` at once and the app showed the agent in its Background tasks panel, for a running agent and for ended ones still listed. It adds nothing to the conversation. Only agents the list shows have a row, so an agent's line loses its button when the list drops it.
+Kept by the person after the prototype (task 1.1), in which both candidates were built. It goes straight to one agent's details: pressed in the hover card, `$.ui.view` resolved `{}` at once and the app showed the agent in its Background tasks panel, for a running agent and for ended ones, listed or not. It adds nothing to the conversation.
+
+Which lines get it: every agent the running process started. Claude Code still opens such an agent minutes after the list dropped it, and refuses one an earlier process started (Findings, the walk-through). So the session value keeps `startedIds`: each main-conversation spawn's `agentId` as `agent.spawn` resolves, and each main-conversation agent the list shows when the timer runs. It lasts for the process, as the rest of the value, so after a restart, a resume, a rewind or a branch the agents read from the transcript have no button. Chosen by the person after the walk-through. Alternatives: the button only while the list shows the agent with a row, as first planned. Rejected: the button went away about 30 seconds after an agent ended, while Claude Code could still open it. A button on every line. Rejected: on an earlier process's agents it would do nothing.
 
 Alternative: a button on the pill running `$.command.run({ command: 'tasks' })` to open the Background tasks panel. Rejected: `/tasks` is the desktop app's own command, Claude Code has none, and every press rejected with `no command named /tasks in this session` (Findings). Even working, it would have waited for an idle session and left lines in the transcript.
 
@@ -181,7 +184,7 @@ The onPress handler is guarded: a `{ deny }` or a rejection shows nothing new.
 
 ### Pill and icon
 
-Parts: the robot icon (an SVG drawn for this mod after the reference's robot, Apache-2.0, credited in the file and the README; `alt` `Subagents`, since the app drops a drawing without one), the count in bold, and `· 2 active` while any is active. The tint and the icon's color are tuned by eye in light and dark themes, as the other pills' were.
+Parts: the robot icon (an SVG drawn for this mod, as the reference's agents pill shows a robot, Apache-2.0, credited in the file, NOTICE and the README; `alt` `Subagents`, since the app drops a drawing without one), the count in bold, and `· 2 active` while any is active. The tint and the icon's color are tuned by eye in light and dark themes, as the other pills' were.
 
 ## Risks / Trade-offs
 
@@ -189,7 +192,7 @@ Parts: the robot icon (an SVG drawn for this mod after the reference's robot, Ap
 - [The list may drop an ended agent before the fold reads it] → An agent's `turn.complete` arms the timer at once, and the list kept ended agents for 30 seconds to minutes (Findings). A nested agent left at once, but it does not count.
 - [In the desktop app every agent runs in the background, so no foreground record was seen live] → The foreground record's reading stays, for other surfaces, tested with the shape of transcript `82ad51ab…`.
 - [The notification's text may change form] → Each tag is parsed alone, each value checked. A failed parse changes nothing: the fold still gives that agent's figures while the process runs, and the count is unaffected.
-- [`$.ui.view` may answer `{ deny }` for an agent the list just dropped] → The press is guarded and shows nothing new; the next drawing has no button on that line.
+- [`$.ui.view` may refuse an agent `startedIds` names, in a build that forgets agents sooner] → The press is guarded and shows nothing new.
 - [What `$.session.messages()` returns after a compaction] → Findings: the running process still reads the earlier rows and anchors `after` on them; a new process reads from the summary. The full read and merge by id cover a `{ deny }` all the same.
 - [The first read in a long session may be slow] → Findings: at most 6 ms. It runs from the timer, never while drawing, once per process.
 - [Agents from before a compaction are lost after a restart] → Accepted in exploration.
@@ -232,3 +235,11 @@ The transcript:
 - `/compact` in a running process left every earlier row readable: the full reads 0 and 5 seconds after it still opened on the conversation's first prompt (35, then 41 rows), and an `after` read from a row before the compaction answered the summary's rows instead of `{ deny }`. Each process a rewind or branch started after a compaction read from the summary on (6 to 19 rows), with only the Agent calls made after it, and in two of them a notification whose Agent call the compaction had left behind.
 - The resume after the app restart read the whole conversation: 35 rows, 5 Agent calls, 5 notifications.
 - A full read took at most 6 ms (275 rows in the longest session open), and an `after` read at most 10 ms.
+
+The walk-through (task 6.2), on 5 December 2026 from 19:22 to 19:38 UTC, found the `open` button gone from ended agents once the list dropped them, about half a minute after they ended. For a check, every line got the button, and each press and its answer were logged:
+
+- In a new session, the two agents it had started opened 5 minutes after they ended, no longer listed: 3 presses, each `{}` within 9 ms, the app showing the agent.
+- In a session a rewind or branch had started, the three agents its earlier process had started were refused: 7 presses, each `{ deny: 'no agent under that id' }` within 2 ms. The agent started after the swap opened while listed.
+- After an app restart, an agent that had opened 3 times just before it was refused 9 times with the same deny, the pill showing it from the transcript.
+- So `$.ui.view` opens any agent the running process started, listed or not, and none from an earlier process.
+- Each agent's end also reached the main conversation as a user row `Another Claude session sent a message: <agent-message from="…">` with its hand-back report, beside the task notification, which was still a user row while the main conversation was idle and a `queued_command` attachment while it was busy. A notification can lack `<tool-use-id>`: one with `<status>failed</status>` had none.

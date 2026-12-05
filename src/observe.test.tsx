@@ -10,14 +10,21 @@ import {
   START,
   SUMMARY,
   TURN,
+  agents,
   engine,
   fiveHour,
+  launchRow,
+  listedAgent,
   measured,
+  notificationRow,
   promptCache,
   reading,
   resultOf,
   slash,
+  spawnOf,
   store,
+  subagent,
+  subagents,
   type World,
 } from './testkit'
 
@@ -274,4 +281,139 @@ test('over a whole session the mod sends nothing, stores only the 5-hour reading
   // The reading is kept as a notice with no text, never as a row the model reads.
   const fromMod = rows.appended().filter(row => row.origin.kind === 'plugin')
   expect(fromMod.filter(row => row.message.type === 'user')).toEqual([])
+})
+
+test('agent.spawn passes on unchanged, whoever starts the agent, the list and the transcript answering or rejecting', async ($, on) => {
+  figures(on)
+  const clock = mock.clock(on)
+  on('ui.invalidate', () => ({ value: undefined }))
+  const held = agents(on, [launchRow('a1')])
+  held.list = [listedAgent({ id: 'a1' })]
+  const heard: unknown[] = []
+  on('agent.spawn', (_, e) => {
+    heard.push(e)
+    return e.description === 'refused' ? { deny: 'not now' } : { model: 'engine-model', agentId: `engine-${e.tool_use_id}` }
+  })
+
+  const inputs = [
+    spawnOf('a1'),
+    spawnOf('child', { parentAgentId: 'a1' }),
+    spawnOf('mate', { isTeammate: true }),
+    spawnOf('wf', { workflow: { runId: 'wf_1', agentIndex: 1 } }),
+    spawnOf('no', { description: 'refused' }),
+  ]
+  const results = []
+  for (const input of inputs) results.push(await $.agent.spawn(input))
+  held.isReadRefused = true
+  held.isListRefused = true
+  results.push(await $.agent.spawn(spawnOf('a2')))
+  await clock.advance(10_000)
+
+  expect(results).toEqual([
+    { model: 'engine-model', agentId: 'engine-toolu_a1' },
+    { model: 'engine-model', agentId: 'engine-toolu_child' },
+    { model: 'engine-model', agentId: 'engine-toolu_mate' },
+    { model: 'engine-model', agentId: 'engine-toolu_wf' },
+    { deny: 'not now' },
+    { model: 'engine-model', agentId: 'engine-toolu_a2' },
+  ])
+  expect(heard).toEqual([...inputs, spawnOf('a2')])
+})
+
+test("a subagent's turn.complete passes on unchanged, the list and the transcript answering or rejecting", async ($, on) => {
+  figures(on)
+  const clock = mock.clock(on)
+  on('ui.invalidate', () => ({ value: undefined }))
+  const held = agents(on, [launchRow('a1')])
+  const heard: unknown[] = []
+  on('turn.complete', (_, e) => {
+    heard.push(e)
+    return { text: `engine: ${e.answer}` }
+  })
+
+  const first = { ...TURN, turnId: 'turn-a1', agentId: 'a1' }
+  const second = { ...TURN, turnId: 'turn-a2', agentId: 'a2' }
+  expect(await $.turn.complete(first)).toEqual({ text: 'engine: Done.' })
+  await clock.advance(0)
+  held.isReadRefused = true
+  held.isListRefused = true
+  expect(await $.turn.complete(second)).toEqual({ text: 'engine: Done.' })
+  await clock.advance(0)
+  expect(heard).toEqual([first, second])
+})
+
+test("a press on an agent's open button only switches the view and adds nothing to the conversation", async ($, on) => {
+  figures(on)
+  on('session.model', () => ({ value: 'claude-opus-5-5' }))
+  mock.clock(on, { now: 60_000 })
+  on('ui.invalidate', () => ({ value: undefined }))
+  const held = agents(on, [launchRow('a1')])
+  held.list = [listedAgent({ id: 'a1' })]
+  on('state.get', { plugin: 'session-state', key: 'subagents' }, () => ({
+    value: { value: subagents({ agents: [subagent({ id: 'a1' })], hasSpawned: true }), version: 1 },
+  }))
+  const calls: string[] = []
+  on('ui.view', (_, e) => {
+    calls.push(`ui.view ${e.agentId}`)
+    return { value: {} }
+  })
+  on('command.run', (_, e) => {
+    calls.push(`command.run ${e.command}`)
+    return { text: '' }
+  })
+  const rows = mock.session(on)
+
+  // Drawn again and not pressed: nothing happens beyond the drawing.
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.drawn()
+  await ui.drawn()
+  expect(calls).toEqual([])
+
+  await ui.press({ key: 'open:a1' })
+  await ui.unmount()
+  expect(calls).toEqual(['ui.view a1'])
+  expect(rows.appended()).toEqual([])
+})
+
+test('the transcript the subagents block reads goes nowhere: not to the store, the conversation or the network', async ($, on) => {
+  figures(on)
+  on('session.model', () => ({ value: 'claude-opus-5-5' }))
+  const clock = mock.clock(on)
+  on('ui.invalidate', () => ({ value: undefined }))
+  const outside: string[] = []
+  for (const event of ['http.fetch', 'fs.read', 'fs.write', 'process.run'] as const) {
+    on(event, () => {
+      outside.push(event)
+      return { deny: 'not in this test' }
+    })
+  }
+  const held = store(on)
+  const rows = mock.session(on)
+  const transcript = agents(on, [launchRow('a1'), notificationRow('a1', 'completed', 40_000, 9_000)])
+  const kept: unknown[] = []
+  on('state.set', { plugin: 'session-state', key: 'subagents' }, (_, e, next) => {
+    kept.push(e.lasts)
+    return next(e)
+  })
+  on('agent.spawn', (_, e) => ({ model: 'claude-haiku-5-5', agentId: e.tool_use_id.replace(/^toolu_/, '') }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.drawn()
+  await clock.advance(0)
+  transcript.add(launchRow('a2'))
+  transcript.list = [listedAgent({ id: 'a2' })]
+  await $.agent.spawn(spawnOf('a2'))
+  await clock.advance(1_000)
+  await $.turn.complete({ ...TURN, turnId: 'turn-a2', agentId: 'a2' })
+  await clock.advance(0)
+  await ui.drawn()
+  await ui.unmount()
+
+  expect(transcript.reads.length).toBeGreaterThan(1)
+  expect(outside).toEqual([])
+  expect(held.writes).toEqual([])
+  expect(kept.length).toBeGreaterThan(0)
+  expect(kept.every(lasts => lasts === undefined)).toBe(true)
+  expect(rows.appended()).toEqual([])
 })

@@ -96,8 +96,61 @@ export type FiveHourReading = {
   at: number
 }
 
+/** How a subagent's run ended. */
+export type SubagentEnd = 'completed' | 'failed' | 'stopped'
+
+/**
+ * One agent the main conversation started, as the subagents block read it
+ * from the transcript, with an end Claude Code listed where the transcript
+ * holds none.
+ */
+export type SubagentRecord = {
+  /** The agent's id, as the Agent call and `$.agent.list()` name it. */
+  id: string
+  /** Its agent type (`Explore`, `general-purpose`, ...). */
+  type: string
+  /** The Agent call's short description of the task. */
+  description: string
+  /** The model id it ran on; null when not known. */
+  model: string | null
+  /** How it ended; null while no end is known. */
+  end: SubagentEnd | null
+  /** How long it ran, in milliseconds; null when not known. */
+  tookMs: number | null
+  /** The context size its last request reached, in tokens; null when not known. */
+  tokens: number | null
+}
+
+/**
+ * What the subagents block read of the main conversation's agents, held as
+ * a session value without `lasts`: it is read again from the transcript in
+ * each new process, so nothing may bring an old one back.
+ */
+export type Subagents = {
+  /** The agents the main conversation started, in start order. */
+  agents: SubagentRecord[]
+  /** The uuid of the last transcript row read; null before the first read. */
+  lastRow: string | null
+  /** False after a read failed in a new process, until one succeeds. */
+  isRead: boolean
+  /** True once this process saw the main conversation start an agent. */
+  hasSpawned: boolean
+  /** When each agent's last turn ended, in `$.clock.now()`'s milliseconds, by agent id. */
+  endedAt: Record<string, number>
+  /**
+   * The agents this process started or saw listed, by id: the ones Claude
+   * Code can still show, listed or not.
+   */
+  startedIds: string[]
+}
+
 declare module 'claude-code' {
   interface PluginState {
-    'session-state': { reading: Reading | null; cache: Cache | null; fiveHour: FiveHourReading | null }
+    'session-state': {
+      reading: Reading | null
+      cache: Cache | null
+      fiveHour: FiveHourReading | null
+      subagents: Subagents | null
+    }
   }
 }

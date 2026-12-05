@@ -15,3 +15,8 @@ limit gauge of the same token-weather-usage mod (Apache License, Version 2.0):
 a rounded track, solid to the lesser of the share used and the share of the
 window passed, hatched to the greater. No code is copied; the sizes, colors and
 SVG are this mod's own.
+
+The subagents pill's robot (src/subagents/icon.ts) follows the agents pill of
+the same token-weather-usage mod (Apache License, Version 2.0), which shows a
+robot. The robot is drawn for this mod: no code is copied, and the shapes,
+sizes and colors are this mod's own.

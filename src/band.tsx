@@ -7,8 +7,14 @@ import { blockPills } from './blocks'
 /** The desktop app's element table, which every block draws its parts with. */
 export type DesktopUi = Elements['desktop']
 
-/** One line of a pill's hover card; a dim line is a detail of the one above. */
-export type CardLine = { text: string; isDim?: boolean }
+/** A small button in the band: its own key, its label, and what a press does. */
+export type BandButton = { key: string; label: string; onPress: () => Promise<unknown> | void }
+
+/**
+ * One line of a pill's hover card; a dim line is a detail of the one above.
+ * A line's button is drawn at its end.
+ */
+export type CardLine = { text: string; isDim?: boolean; button?: BandButton }
 
 /** What a block shows in the band. */
 export type Pill = {
@@ -97,9 +103,22 @@ export function hoverCard(ui: DesktopUi, lines: readonly CardLine[]): RenderElem
       borderColor="subtle"
       backgroundColor="background"
     >
-      {lines.map(line => (
-        <Text dimColor={line.isDim === true}>{line.text}</Text>
-      ))}
+      {lines.map(line =>
+        line.button === undefined ? (
+          <Text dimColor={line.isDim === true}>{line.text}</Text>
+        ) : (
+          <Box flexDirection="row" alignItems="center" columnGap={1}>
+            <Text dimColor={line.isDim === true}>{line.text}</Text>
+            {drawButton(ui, line.button)}
+          </Box>
+        ),
+      )}
     </Box>
   )
+}
+
+/** A band button: drawn small and dim, keyed so a surface finds it again after a redraw. */
+export function drawButton(ui: DesktopUi, button: BandButton): RenderElement {
+  const { Button } = ui
+  return <Button key={button.key} label={button.label} dimColor onPress={() => button.onPress()} />
 }
