@@ -80,7 +80,7 @@ merge(a, b, now):
   otherwise                                -> the later at
 ```
 
-Within a window the share only grows, so the higher share is never wrong, and the rule does not depend on order: a late measurement or a lost race cannot lower it. Across windows the newer reading wins, so a reset and a switch of account both take over at once. The tolerance stands in for "the same reset time" until task 1.1 shows how `resetsAt` behaves.
+Within a window the share only grows, so the higher share is never wrong, and the rule does not depend on order: a late measurement or a lost race cannot lower it. Across windows the newer reading wins, so a reset and a switch of account both take over at once. Two readings are of the same window when their reset times are less than a minute apart. Task 1.1 saw `resetsAt` as a whole minute that read the same to the millisecond in every reading, from every process and model (Findings), so equality would do today. The minute keeps the rule right should Claude Code round the time differently between responses (to the second, say), and stays far below the 5 hours between one account's windows, so no two windows of an account can pass for one.
 
 Alternatives:
 - The reference's rule, the newer reading always wins. Rejected: a measurement that carries figures from before its request, as `session.measure` did for the prompt cache (add-cache-block), would lower the share.
@@ -112,9 +112,9 @@ Alternative: a module variable and `$.ui.invalidate`. Rejected: a reload would h
 - The session value: every `set` redraws through the subscription.
 - Time: one module-level one-shot `$.clock.after` timer, armed again by each drawing and cancelled by `session.end`. Its delay:
   - shown: until the next change of the minute shown in the time left (at most a minute), the end of the window's first 15 minutes, or the reset, whichever comes first;
-  - no session value yet (a new process, a reload into an empty value): at once, so a restart shows the stored reading within a moment;
+  - no session value yet (a new process, a reload into an empty value): at once, so a restart shows the stored reading within a moment; once the timer has looked in this load, a minute;
   - hidden with a value (its window reset): a minute, since another session may read the next window.
-- When it fires, it reads the store (guarded), sets the session value to the merge of both when that changes it, and calls `$.ui.invalidate("ui.render")`. That drawing arms the next timer. The callback calls a top-level function with `$`, as the validator requires.
+- When it fires, it reads the store (guarded), sets the session value to the merge of both when that changes it, and calls `$.ui.invalidate("ui.render")`. That drawing arms the next timer. A look that finds no reading anywhere (an API key, or nothing read yet on the computer) does not redraw, since there is nothing to draw: the next drawing of the band for any other reason arms the next look, a minute on. The callback calls a top-level function with `$`, as the validator requires.
 
 A minute is enough for the bar and the pace: one point of a 5-hour window is three minutes, and one pixel of a 68 px bar about four and a half.
 
@@ -154,12 +154,12 @@ The bar is an SVG drawn for this mod after the reference's gauge (Apache-2.0, cr
 
 ## Risks / Trade-offs
 
-- [`rateLimits` may be empty at `session.start` in a new process] → The store shows the latest reading at once, and this session's own enters at its first measurement. Task 1.1 checks it.
-- [`resetsAt` may move a little between responses within a window] → The 1-minute same-window tolerance. Task 1.1 measures it, and the tolerance follows.
-- [`resetsAt` may be rounded, for example to the hour, so the window seems to start before its first request] → The share passed is overstated early, so the pace reads lower and the 15-minute grace may already be over at the first prompt. If task 1.1 shows rounding, stop and revisit the grace with the user: it would change the spec.
+- [`rateLimits` may be empty at `session.start` in a new process] → The store shows the latest reading at once, and this session's own enters at its first measurement. Task 1.1 found it empty in every new process until its first response.
+- [`resetsAt` may move a little between responses within a window] → Task 1.1 saw it never move (Findings). The 1-minute same-window tolerance stays as a margin.
+- [`resetsAt` may be rounded, for example to the hour, so the window seems to start before its first request] → The share passed is overstated early, so the pace reads lower and the 15-minute grace may already be over at the first prompt. Task 1.1 found it a whole minute, matching the day's first use: rounded at most to the minute, so the grace holds.
 - [Requests outside the main loop (the cache renewal after a turn, titles) may update `rateLimits` with no measurement] → Their reading reaches the pill at the session's next measurement. Accepted.
-- [What `rateLimits` reads at 100%, and what "the account's limit status changed" brings, is not documented] → The pill shows `100%` in red from the share alone. Task 1.1 notes what arrives if the limit is reached during it.
-- [The mod's sessions may not share one store file: its name carries a hash] → Task 1.1 checks that two desktop sessions see each other's reading. If they do not, stop and revisit the sharing with the user.
+- [What `rateLimits` reads at 100%, and what "the account's limit status changed" brings, is not documented] → The pill shows `100%` in red from the share alone. Task 1.1 did not reach it.
+- [The mod's sessions may not share one store file: its name carries a hash] → Task 1.1 found one file serving every desktop session, through an app restart.
 - [After a reset, a late measurement may carry the old window] → The merge rule's first line: a reset window loses to a running one.
 - [A session on an API key on the same computer shows the subscription's reading that other sessions shared] → Accepted: rare, and the reading is still the account's.
 - [Two accounts used at once on one configuration folder would replace each other's reading at each measurement] → Accepted: rare.
@@ -174,4 +174,27 @@ None beyond loading the mod as before. Nothing is kept with the conversation, an
 ## Open Questions
 
 - The bar's exact width, colors and tints, and the label's weight, tuned by eye in the app.
-- The same-window tolerance, once task 1.1 shows how `resetsAt` behaves.
+
+## Findings
+
+From the task 1.1 probe, run in the desktop app on 5 December 2026 from 12:51 to 13:13 UTC (Claude Code 2.1.335, Windows, time zone Europe/Warsaw). The probe logged, in every session, `rateLimits` before and after `session.start`'s `next`, every `session.measure` (`changed`, `rateLimits`), `rateLimits` before and after each `turn.step`'s `next` (main thread and subagents) and at `turn.complete`, every 15 seconds `rateLimits` when they had moved, and on load and every minute the store's keys and values after writing its own key. Its own load was a hot reload into six open sessions. Steps run: a new session with three prompts, one starting a background Explore subagent on Haiku; a second new session with three prompts while the first sat idle; an app restart, with the first session reopened and left a minute before a prompt; a resume of an older session; a rewind and a branch in the first session, each with a prompt. Not run: the first request after the window reset (15:20 UTC). In all, 12 processes, 133 readings of the 5-hour window, 134 store rounds.
+
+The reading:
+
+- `rateLimits` held `five_hour` and `seven_day`. Every `percentUsed` seen was a whole number (12 to 18).
+- `resetsAt` read `2026-12-05T15:20:00.000Z` in all 133 readings, from every process and model (Opus, Sonnet, Haiku): a whole minute, never moving within the window.
+- The window's start, 10:20 UTC, matches the first use of the day: desktop sessions in this project were in use from about 10:20 UTC (the app's markers of five sessions released from 10:22:59), and nothing earlier since 01:46. Their transcripts were deleted, so the first request's second is not known. Rounding to the minute fits; rounding down to the hour (15:00) is ruled out. So the window starts at most about a minute away from its first request, and the 15-minute grace holds.
+- Each process reports its own last response's reading: at the probe's load the open sessions read 12%, 15% and 16% at once, and those with no response since their process started read none.
+
+When it arrives:
+
+- `rateLimits` is empty at `session.start` in every new process (a new session, each session after the app restart, the resume, the rewind and the branch) and stays so until that process's first response. A hot reload keeps it. So after a restart only the store can show the reading at once (the first risk's fallback).
+- A `session.measure` is raised as each main-thread response arrives that moved a unit, and carries that response's `rateLimits`, unlike the prompt cache's figures (add-cache-block): the measurement and `$.session.usage()` right after the step read the same, 16% to 17% included. Every main-thread turn raises one more at `turn.complete`, also with `rateLimits`, aborted turns included.
+- A new process's first measurement names `rateLimits` in `changed`; later ones name it only on a whole-point move.
+- The subagent's two requests raised no measurement, and its share did not move, so whether its responses update `rateLimits` is not known. The 15-second readings never moved without a main-thread response, so no request outside the main loop was seen to move the share.
+- 100% was not reached.
+
+The store:
+
+- One file, `~/.claude/plugins/store/session-state_inline-453dbeaa7144.json`, served all 12 processes and kept its keys through the app restart. Each live session's minute round listed every other session's key, with the other sessions' writes less than a minute old. No store call rejected.
+- On the app quit only one process logged `session.end` (reason `other`); the rest logged nothing, so a quit may end a process without it.
