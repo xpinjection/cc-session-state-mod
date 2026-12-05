@@ -11,9 +11,7 @@ Nothing above the prompt box tells whether the session uses subagents: how many 
   - Active: waiting to start, running, or held (Claude Code's `pending`, `running` and `waiting`).
   - Hidden until the conversation's first subagent.
 - A hover card listing the agents, active ones first, then the latest five that ended, then how many earlier ones are left out. Each agent's line gives its type, model, time (how long it has run, or how long it took) and context size; under it, the task's short description, and while it is active, its progress label when that says something else.
-- A way from the band to the agents' details in one press. Two candidates are built in a prototype first, and one is kept:
-  - a button on the pill that runs `/tasks`, which opens the desktop app's Background tasks panel;
-  - a button on each agent's line in the card that puts that agent's transcript in the main view, as a click on its row in Background tasks does.
+- A way from the band to an agent's details in one press: an `open` button on the card line of each agent Background tasks lists, which shows that agent's transcript, as a click on its row there does. A prototype also tried a button on the pill running `/tasks`; it was dropped, since `/tasks` is the desktop app's own command and a mod cannot run it (design, Findings).
 - The pill updates as agents start and end, and every few seconds while one is active.
 - Widen the band's "Observe only" requirement so a press on one of the band's buttons may act, and add two band requirements: a button acts only when pressed, does only what it says and adds nothing the model reads; a block reads the main conversation's transcript only through Claude Code and keeps what it read only for the running process.
 
@@ -29,7 +27,7 @@ Out of scope:
 
 ### New Capabilities
 
-- `subagents-block`: the subagents pill: which agents count, the count and the active ones, the hover card's agent lines, the button that opens the details, how the pill follows agents starting and ending, and the transcript as its record.
+- `subagents-block`: the subagents pill: which agents count, the count and the active ones, the hover card's agent lines and their buttons that open an agent's details, how the pill follows agents starting and ending, and the transcript as its record.
 
 ### Modified Capabilities
 
@@ -37,9 +35,9 @@ Out of scope:
 
 ## Impact
 
-- New code: `src/subagents/` (the block's hooks, the agents read from the transcript, the view, formatting, the pill and its button) and one line in `src/blocks.ts`, after the cache pill; a session value in `types/index.d.ts`; test stand-ins for `$.agent.list()` and `$.session.messages()` in `src/testkit.ts`; tests beside each file.
+- New code: `src/subagents/` (the block's hooks, the agents read from the transcript, the view, formatting, the pill and its card lines' buttons) and one line in `src/blocks.ts`, after the cache pill; a session value in `types/index.d.ts`; test stand-ins for `$.agent.list()` and `$.session.messages()` in `src/testkit.ts`; tests beside each file.
 - Hooks: `agent.spawn` (an agent starts), `turn.complete` under a matcher on `agentId` (an agent's turn ends; the context block holds the bare hook), and nothing else. Every hook passes its event on unchanged.
 - Timer: one one-shot timer, armed by each drawing while an agent is active, redraws the pill every few seconds.
-- Data: reads the session's agents from Claude Code and the main conversation's transcript, both through the engine. Holds a session value of the agents read from the transcript (type, description, model, how long each took, its final context size), never kept with the conversation and never read by the model. Nothing in the store, no network requests.
-- Actions: the band's first button. The kept candidate runs `/tasks` or switches the main view; neither adds anything the model reads, and the prototype checks that.
-- Risk: whether `/tasks` run by a mod opens the panel and when it runs while a turn is going on, whether a button inside the hover card can be pressed, whether `$.ui.view` moves the desktop app's view, how long an ended agent stays listed, what the transcript read returns after a compaction, and how a background agent's end shows in it are not documented or not seen yet. The design lists them as the prototype's checks, run first.
+- Data: reads the session's agents from Claude Code and the main conversation's transcript, both through the engine. Holds a session value of the agents read from the transcript (type, description, model, how long each took, its final context size), with an ended agent's end, time and context size as Claude Code last listed it where the transcript holds none, never kept with the conversation and never read by the model. Nothing in the store, no network requests.
+- Actions: the band's first buttons, an `open` button on each listed agent's card line, which switches the desktop app's view to that agent and adds nothing the model reads.
+- Risk: the prototype answered what was not documented (design, Findings): a mod cannot run `/tasks`; the card's buttons can be pressed and `$.ui.view` shows the agent; an ended agent stays listed for 30 seconds to minutes; a compaction leaves the earlier rows readable in the running process but not in a new one. One finding shaped the plan: a background agent's end reaches the readable transcript only when it ends while the main conversation is idle, so the block keeps what Claude Code listed of an ended agent for the running process.

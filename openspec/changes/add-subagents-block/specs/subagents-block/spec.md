@@ -112,7 +112,7 @@ The time SHALL be how long an active agent has run since it started, and how lon
 - **THEN** its time reads `stopped after 2 min`
 
 #### Scenario: End not known
-- **WHEN** the transcript shows an agent starting but not ending, and Claude Code no longer lists it, such as one cut short by a restart
+- **WHEN** the transcript shows an agent starting but not ending, Claude Code no longer lists it, and nothing in the running process saw it end, such as after a restart
 - **THEN** it counts as ended and its line shows no time
 
 ### Requirement: Context size
@@ -126,19 +126,16 @@ An active agent's context size SHALL be the tokens Claude Code reports for it, i
 - **WHEN** an active agent's tokens are known and its model's window is not
 - **THEN** its context size shows the tokens alone
 
-### Requirement: Background tasks button on the pill
-The pill SHALL hold a small button that opens the desktop app's Background tasks panel, as typing `/tasks` in the prompt does.
-
-#### Scenario: Press while idle
-- **WHEN** the person presses the button while no turn is running
-- **THEN** the desktop app opens its Background tasks panel
-
 ### Requirement: Open an agent from the card
-While the desktop app's Background tasks lists an agent, its line in the card SHALL hold a button that shows that agent's transcript in the main view, as a click on its row there does. A line whose agent is no longer listed there SHALL have no button.
+While the desktop app's Background tasks lists an agent, its line in the card SHALL hold a small `open` button that shows that agent's transcript, as a click on its row there does. A line whose agent is no longer listed there SHALL have no button.
 
 #### Scenario: Open an active agent
 - **WHEN** the person presses the button on an active agent's line
-- **THEN** the main view shows that agent's transcript
+- **THEN** the desktop app shows that agent's transcript
+
+#### Scenario: Open an ended agent still listed
+- **WHEN** the person presses the button on the line of an agent that has ended and is still listed in Background tasks
+- **THEN** the desktop app shows that agent's transcript
 
 #### Scenario: Agent no longer listed
 - **WHEN** an ended agent is no longer listed in Background tasks
@@ -160,7 +157,11 @@ The pill SHALL update when an agent that counts starts and when one ends, and ev
 - **THEN** its line reads `1 min`
 
 ### Requirement: Transcript is the record
-Which agents count, and what is shown of the ended ones, SHALL come from the main conversation's transcript as Claude Code holds it, read again in each new Claude Code process, with what Claude Code lists of the agents added while they are listed. Nothing SHALL be kept with the conversation for the block.
+Which agents count, and what is shown of the ended ones, SHALL come from the main conversation's transcript as Claude Code holds it, read again in each new Claude Code process, with what Claude Code lists of the agents added while they are listed. An ended agent's end, time and context size that the transcript does not hold SHALL come from what Claude Code last listed of it, kept for the running process only. Nothing SHALL be kept with the conversation for the block.
+
+#### Scenario: Agent ended during a main turn
+- **WHEN** an agent ends while a main turn runs, so the transcript as read holds no end for it, and Claude Code then stops listing it
+- **THEN** its line still shows its time and context size as Claude Code last listed them
 
 #### Scenario: Rewind
 - **WHEN** the conversation is rewound to a point before its third subagent started

@@ -86,6 +86,12 @@ Seen in the app (Claude Code 2.1.335). The change named at the end of each line 
 - A rate-limit window's `resetsAt` is a whole minute and stays the same through the window (add-five-hour-block).
 - `$.store` is one file for every desktop session of the mod (`~/.claude/plugins/store/session-state_inline-<hash>.json`) and keeps its keys through a restart. Nothing tells a session that another wrote; it sees the write at its next read (add-five-hour-block).
 - An app quit may end a process with no `session.end` (add-five-hour-block).
+- `/tasks` is the desktop app's own command: typed, it opens Background tasks and reaches no `command.run` hook; `$.command.run({ command: 'tasks' })` rejects with `no command named /tasks in this session` (add-subagents-block).
+- A Button in a pill's hover card can be pressed: the pointer reaches it without the card closing. `$.ui.view({ agentId })` from its `onPress` resolves `{}` at once and the app shows that agent in its Background tasks panel (add-subagents-block).
+- Every subagent the main conversation starts runs in the background (`agent.spawn`'s `background` is true, whatever the prompt asks). Its end reaches the transcript as a `<task-notification>` user row only while the main conversation is idle; during a main turn it is stored as a `queued_command` attachment, which `$.session.messages()` does not return (add-subagents-block).
+- `$.agent.list()` keeps an ended subagent for 30 seconds to minutes; an agent's own subagent leaves as it ends. It is empty in every new process. `<subagent_tokens>` in a notification is the agent's last `tokenCount` (add-subagents-block).
+- After `/compact`, `$.session.messages()` in the running process still reads the earlier rows, and an `after` anchored on one of them answers rows, not `{ deny }`. A new process (a resume, a rewind, a branch) reads from the compaction's summary on. A full read of 275 rows took 6 ms (add-subagents-block).
+- `$.session.usage().startedAt` is the session's start: a resume and a rewind keep it, a branch gets its own. A probe must not tell processes apart by it (add-subagents-block).
 
 ### Probes and diagnosis
 
