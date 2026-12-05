@@ -33,7 +33,7 @@
 ## 6. Check in the app
 
 - [x] 6.1 Run `claude plugin validate .`, `claude plugin test .` and `npx -p typescript tsc -p .`, and verify all three pass
-- [ ] 6.2 In the desktop app, walk through a new session, several turns, a minute passing, the warning near expiry, expiry, a model switch and back, a compaction, a miss (such as a message sent after a model switch), a rewind, a branch, a resume, a mod reload and every hover card, tuning the hourglass and tints in light and dark themes; verify each matches the spec and record any mismatch as a fix before closing the task
+- [x] 6.2 In the desktop app, walk through a new session, several turns, a minute passing, the warning near expiry, expiry, a model switch and back, a compaction, a miss (such as a message sent after a model switch), a rewind, a branch, a resume, a mod reload and every hover card, tuning the hourglass and tints in light and dark themes; verify each matches the spec and record any mismatch as a fix before closing the task
 
 ## 7. Fixes from the app check
 
