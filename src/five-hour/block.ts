@@ -4,7 +4,7 @@
 // timer that redraws the pill as time passes and looks at the store again.
 import type { EngineInterface, On, Timer } from 'claude-code'
 
-import type { FiveHourReading } from '../../types'
+import type { FiveHourReading, LimitReading } from '../../types'
 import { asReading, isSameReading, merge, ownReading } from './shared'
 
 const FIVE_HOUR = { plugin: 'session-state', key: 'fiveHour' } as const
@@ -40,20 +40,21 @@ async function holdMerged($: EngineInterface, value: FiveHourReading | null, now
 }
 
 /**
- * Merges `own` into the stored reading: a versioned read, then a write only
- * while the key still stands at that version, read and tried once more when
- * another session wrote in between. No write when the merge is what is
- * stored. Resolves to what the store holds as far as this session knows;
- * rejects as the store does.
+ * Merges `own` into the reading stored under `key`: a versioned read, then a
+ * write only while the key still stands at that version, read and tried once
+ * more when another session wrote in between. No write when the merge is what
+ * is stored. Resolves to what the store holds as far as this session knows;
+ * rejects as the store does. The seven-day block shares its reading through it
+ * too, under a key of its own.
  */
-export async function shareReading($: EngineInterface, own: FiveHourReading, now: number): Promise<FiveHourReading | null> {
-  let stored: FiveHourReading | null = null
+export async function shareReading($: EngineInterface, key: string, own: LimitReading, now: number): Promise<LimitReading | null> {
+  let stored: LimitReading | null = null
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const read = await $.store.get(STORE_KEY, { isVersioned: true })
+    const read = await $.store.get(key, { isVersioned: true })
     stored = asReading(read.value)
     const next = merge(stored, own, now)
     if (next === null || isSameReading(next, stored)) return stored
-    const { isSet } = await $.store.set(STORE_KEY, next, { ifVersion: read.version })
+    const { isSet } = await $.store.set(key, next, { ifVersion: read.version })
     if (isSet) return next
   }
   return stored
@@ -64,8 +65,11 @@ async function storedReading($: EngineInterface): Promise<FiveHourReading | null
   return asReading(await $.store.get(STORE_KEY))
 }
 
-/** The one timer that redraws the pill and looks at the store. */
+/** The one timer that redraws the pill and looks at the store; undefined once it fired. */
 let timer: Timer | undefined
+
+/** The longest delay the pill asks for (`nextLook`): a hidden pill's wait before it looks again. */
+const MINUTE = 60_000
 
 /** Set once the timer has read the store in this load of the mod. */
 let hasLooked = false
@@ -77,11 +81,21 @@ export function hasLookedAtStore(): boolean {
 
 /**
  * Sets the timer `ms` from now, replacing the one set before; with null, none.
- * The pill calls it each time it draws.
+ * The pill calls it each time it draws. A look still pending is kept when
+ * the new delay is a minute or more: no delay is longer, so the pending one
+ * comes no later, and a hidden pill's minute-long wait would otherwise start
+ * over at every redraw the other pills ask for, and never end.
  */
 export function armLook($: EngineInterface, ms: number | null) {
+  if (ms !== null && ms >= MINUTE && timer !== undefined) return
   timer?.cancel()
-  timer = ms === null ? undefined : $.clock.after(ms, () => void look($))
+  timer =
+    ms === null
+      ? undefined
+      : $.clock.after(ms, () => {
+          timer = undefined
+          void look($)
+        })
 }
 
 /**
@@ -111,9 +125,9 @@ export function registerFiveHourBlock(on: On) {
     const result = await next(e)
     try {
       const now = await $.clock.now()
-      const own = ownReading(e.rateLimits, now)
+      const own = ownReading(e.rateLimits, 'five_hour', now)
       if (own === null) return result
-      const stored = await shareReading($, own, now).catch(() => null)
+      const stored = await shareReading($, STORE_KEY, own, now).catch(() => null)
       await holdMerged($, merge(own, stored, now), now)
     } catch {
       // The pill keeps what it has.

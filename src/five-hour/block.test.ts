@@ -6,7 +6,7 @@ import type { On, SessionMeasureInput } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { FiveHourReading } from '../../types'
-import { fiveHour, fiveHourShown, measured, quiet, store, type StoreStandIn } from '../testkit'
+import { fiveHour, fiveHourOnly, fiveHourShown, measured, quiet, store, type StoreStandIn } from '../testkit'
 
 const HOUR = 3_600_000
 const MIN = 60_000
@@ -54,7 +54,7 @@ function session($: Parameters<typeof fiveHourShown>[0], on: On, seed: Record<st
 test('a measurement with a 5-hour window writes the store and the session value', async ($, on) => {
   const { held, values, writesAtEngine, measure } = session($, on)
 
-  expect(await measure(measured(40, RESETS))).toEqual({ changed: ['rateLimits', 'cost'] })
+  expect(await measure(fiveHourOnly(measured(40, RESETS)))).toEqual({ changed: ['rateLimits', 'cost'] })
   const reading = { percentUsed: 40, resetsAt: RESETS, at: NOW }
   expect(held.value('fiveHour')).toEqual(reading)
   expect(held.writes).toEqual([{ key: 'fiveHour', value: reading, ifVersion: 0, isSet: true }])
@@ -67,8 +67,8 @@ test('a measurement with a 5-hour window writes the store and the session value'
 test("the session value's writes carry no lasts: it belongs to the account", async ($, on) => {
   const { values, measure } = session($, on)
 
-  await measure(measured(40, RESETS))
-  await measure(measured(41, RESETS))
+  await measure(fiveHourOnly(measured(40, RESETS)))
+  await measure(fiveHourOnly(measured(41, RESETS)))
   expect(values).toHaveLength(2)
   expect(values.every(write => write.lasts === undefined)).toBe(true)
 })
@@ -84,7 +84,8 @@ test('a measurement without a 5-hour window changes nothing', async ($, on) => {
     { ...weekly, changed: ['context'], rateLimits: [] },
   ]
   for (const input of inputs) expect(await measure(input)).toEqual({ changed: [...input.changed, 'cost'] })
-  expect(held.writes).toEqual([])
+  // The weekly window is the seven-day block's to write.
+  expect(held.writes.filter(write => write.key === 'fiveHour')).toEqual([])
   expect(held.version('fiveHour')).toBe(1)
   expect(values).toEqual([])
 })
@@ -92,7 +93,7 @@ test('a measurement without a 5-hour window changes nothing', async ($, on) => {
 test('a lower share of the same window lowers neither the store nor the session value', async ($, on) => {
   const { held, measure } = session($, on, { fiveHour: ofWindow({ percentUsed: 45 }) })
 
-  expect(await measure(measured(40, RESETS))).toEqual({ changed: ['rateLimits', 'cost'] })
+  expect(await measure(fiveHourOnly(measured(40, RESETS)))).toEqual({ changed: ['rateLimits', 'cost'] })
   expect(held.writes).toEqual([])
   expect(held.value('fiveHour')).toEqual(ofWindow({ percentUsed: 45 }))
   expect((await fiveHourShown($))?.texts[1]).toBe('45%')
@@ -103,7 +104,7 @@ test("a lost conditional write takes the other session's reading on the retry", 
   const theirs = ofWindow({ percentUsed: 65, at: NOW - MIN })
   held.beforeWrite = () => held.put('fiveHour', theirs)
 
-  expect(await measure(measured(30, RESETS))).toEqual({ changed: ['rateLimits', 'cost'] })
+  expect(await measure(fiveHourOnly(measured(30, RESETS)))).toEqual({ changed: ['rateLimits', 'cost'] })
   // Written once at the version it read, missed; read again, theirs wins: no second write.
   expect(held.writes.map(write => [write.ifVersion, write.isSet])).toEqual([[1, false]])
   expect(held.value('fiveHour')).toEqual(theirs)
@@ -114,7 +115,7 @@ test('a lost conditional write is tried once more with the merge', async ($, on)
   const { held, measure } = session($, on, { fiveHour: ofWindow({ percentUsed: 20 }) })
   held.beforeWrite = () => held.put('fiveHour', ofWindow({ percentUsed: 65, at: NOW - MIN }))
 
-  await measure(measured(70, RESETS))
+  await measure(fiveHourOnly(measured(70, RESETS)))
   expect(held.writes.map(write => [write.ifVersion, write.isSet])).toEqual([
     [1, false],
     [2, true],
@@ -129,7 +130,7 @@ test('after two lost writes the session still holds the merge it knows', async (
     held.beforeWrite = () => held.put('fiveHour', ofWindow({ percentUsed: 26 }))
   }
 
-  expect(await measure(measured(30, RESETS))).toEqual({ changed: ['rateLimits', 'cost'] })
+  expect(await measure(fiveHourOnly(measured(30, RESETS)))).toEqual({ changed: ['rateLimits', 'cost'] })
   expect(held.writes.map(write => write.isSet)).toEqual([false, false])
   expect((await fiveHourShown($))?.texts[1]).toBe('30%')
 })
@@ -137,7 +138,7 @@ test('after two lost writes the session still holds the merge it knows', async (
 test('the same share read again writes the newer time', async ($, on) => {
   const { held, measure } = session($, on, { fiveHour: ofWindow({ at: NOW - 28 * MIN }) })
 
-  await measure(measured(45, RESETS))
+  await measure(fiveHourOnly(measured(45, RESETS)))
   expect(held.value('fiveHour')).toEqual({ percentUsed: 45, resetsAt: RESETS, at: NOW })
   expect(held.version('fiveHour')).toBe(2)
 })
@@ -146,7 +147,7 @@ test("a refused write leaves the pill on this session's reading, and the event p
   const { held, measure } = session($, on)
   held.isWriteRefused = true
 
-  expect(await measure(measured(40, RESETS))).toEqual({ changed: ['rateLimits', 'cost'] })
+  expect(await measure(fiveHourOnly(measured(40, RESETS)))).toEqual({ changed: ['rateLimits', 'cost'] })
   expect(held.value('fiveHour')).toBeUndefined()
   expect((await fiveHourShown($))?.texts[1]).toBe('40%')
 })
@@ -155,7 +156,7 @@ test("a store that cannot be read leaves the pill on this session's reading, and
   const { held, measure } = session($, on, { fiveHour: ofWindow({ percentUsed: 60 }) })
   held.isReadRefused = true
 
-  expect(await measure(measured(40, RESETS))).toEqual({ changed: ['rateLimits', 'cost'] })
+  expect(await measure(fiveHourOnly(measured(40, RESETS)))).toEqual({ changed: ['rateLimits', 'cost'] })
   expect(held.writes).toEqual([])
   expect((await fiveHourShown($))?.texts[1]).toBe('40%')
 })
@@ -163,14 +164,14 @@ test("a store that cannot be read leaves the pill on this session's reading, and
 test('a malformed stored value is written over by the next reading', async ($, on) => {
   const { held, measure } = session($, on, { fiveHour: { ...ofWindow(), percentUsed: -5 } })
 
-  await measure(measured(40, RESETS))
+  await measure(fiveHourOnly(measured(40, RESETS)))
   expect(held.value('fiveHour')).toEqual({ percentUsed: 40, resetsAt: RESETS, at: NOW })
 })
 
 test("a reading of the next window replaces a reset one, in the store and the session's", async ($, on) => {
   const { held, measure } = session($, on, { fiveHour: fiveHour({ percentUsed: 95, resetsAt: NOW - MIN, at: NOW - 2 * MIN }) })
 
-  await measure(measured(3, NOW + 5 * HOUR))
+  await measure(fiveHourOnly(measured(3, NOW + 5 * HOUR)))
   expect(held.value('fiveHour')).toEqual({ percentUsed: 3, resetsAt: NOW + 5 * HOUR, at: NOW })
   expect((await fiveHourShown($))?.texts[1]).toBe('3%')
 })

@@ -16,10 +16,12 @@ import {
   launchRow,
   listedAgent,
   measured,
+  measuredWeek,
   notificationRow,
   promptCache,
   reading,
   resultOf,
+  sevenDay,
   slash,
   spawnOf,
   store,
@@ -176,6 +178,52 @@ test('session.measure with a 5-hour window passes on unchanged, the store answer
   expect(heard).toEqual(inputs)
 })
 
+test('session.measure with a 7-day window passes on unchanged, whichever unit moved, the store answering or rejecting', async ($, on) => {
+  figures(on)
+  mock.clock(on, { now: 3_600_000 })
+  on('ui.invalidate', () => ({ value: undefined }))
+  const resetsAt = 3 * 86_400_000
+  const held = store(on, { sevenDay: sevenDay({ percentUsed: 20, resetsAt }) })
+  const heard: unknown[] = []
+  on('session.measure', (_, e) => {
+    heard.push(e)
+    return { changed: [...e.changed, 'cost'] }
+  })
+
+  const inputs = [
+    measuredWeek(40, resetsAt, ['context']),
+    measuredWeek(41, resetsAt, ['rateLimits']),
+    measuredWeek(42, resetsAt, ['cost']),
+    measuredWeek(43, resetsAt, ['promptCache']),
+    measuredWeek(44, resetsAt, ['context', 'rateLimits', 'cost', 'promptCache']),
+    measuredWeek(45, resetsAt),
+    measuredWeek(46, resetsAt),
+    measuredWeek(47, resetsAt),
+  ]
+  const results = []
+  for (const input of inputs.slice(0, 5)) results.push(await $.session.measure(input))
+  held.isWriteRefused = true
+  results.push(await $.session.measure(inputs[5]!))
+  held.isReadRefused = true
+  results.push(await $.session.measure(inputs[6]!))
+  held.isWriteRefused = false
+  held.isReadRefused = false
+  held.beforeWrite = () => held.put('sevenDay', sevenDay({ percentUsed: 90, resetsAt }))
+  results.push(await $.session.measure(inputs[7]!))
+
+  expect(results).toEqual(inputs.map(input => ({ changed: [...input.changed, 'cost'] })))
+  expect(heard).toEqual(inputs)
+  // Each reached the seven-day block, which wrote all but the refused ones; the last write was lost to another session's.
+  expect(held.writes.map(write => [(write.value as { percentUsed: number }).percentUsed, write.isSet])).toEqual([
+    [40, true],
+    [41, true],
+    [42, true],
+    [43, true],
+    [44, true],
+    [47, false],
+  ])
+})
+
 test('session.end passes on unchanged, whatever the reason', async ($, on) => {
   figures(on)
   const held = store(on)
@@ -235,7 +283,7 @@ test('the band above the prompt off the desktop app is what the engine drew', as
   }
 })
 
-test('over a whole session the mod sends nothing, stores only the 5-hour reading and adds nothing the model reads', async ($, on) => {
+test('over a whole session the mod sends nothing, stores only the 5-hour and 7-day readings and adds nothing the model reads', async ($, on) => {
   const world: World = { context: { window: 266_000 }, sessionId: 'session-1' }
   engine(on, world)
   on('session.compact', (_, e) => ({ messages: e.messages, tokensBefore: 60_000, tokensAfter: 9_000 }))
@@ -275,9 +323,10 @@ test('over a whole session the mod sends nothing, stores only the 5-hour reading
   await $.session.end({ reason: 'prompt_input_exit', sessionId: 'session-1', resume: { id: 'session-1' } })
 
   expect(outside).toEqual([])
-  // The store holds the 5-hour reading alone: the share, the reset time and when it was read.
-  expect(held.writes.map(write => write.key)).toEqual(['fiveHour'])
+  // The store holds the 5-hour and 7-day readings alone: each the share, the reset time and when it was read.
+  expect([...new Set(held.writes.map(write => write.key))].sort()).toEqual(['fiveHour', 'sevenDay'])
   expect(Object.keys(held.value('fiveHour') as object).sort()).toEqual(['at', 'percentUsed', 'resetsAt'])
+  expect(Object.keys(held.value('sevenDay') as object).sort()).toEqual(['at', 'percentUsed', 'resetsAt'])
   // The reading is kept as a notice with no text, never as a row the model reads.
   const fromMod = rows.appended().filter(row => row.origin.kind === 'plugin')
   expect(fromMod.filter(row => row.message.type === 'user')).toEqual([])

@@ -1,9 +1,18 @@
 // Shared fixtures for the mod's tests: what the engine answers beneath the
 // plugin, and the band's site as a surface mounts it. Imported by tests only.
-import type { AgentInfo, AgentSpawnInput, On, SessionContextUsage, SessionMeasureInput, SessionMessage, SessionPromptCache } from 'claude-code'
+import type {
+  AgentInfo,
+  AgentSpawnInput,
+  On,
+  SessionContextUsage,
+  SessionMeasureInput,
+  SessionMessage,
+  SessionPromptCache,
+  UsageUnit,
+} from 'claude-code'
 import { mock, type Engine, type MockClock } from 'claude-code/testing'
 
-import type { Cache, FiveHourReading, Reading, SubagentRecord, Subagents } from '../types'
+import type { Cache, FiveHourReading, Reading, SevenDayReading, SubagentRecord, Subagents } from '../types'
 
 /** The band above the prompt, as a surface asks the plugin to draw it. */
 export const BAND = {
@@ -404,6 +413,33 @@ export function measured(percentUsed: number, resetsAt: number): SessionMeasureI
   }
 }
 
+/**
+ * `input` with its rate limits narrowed to the 5-hour window: what a test of
+ * the five-hour block's own writes and timer measures, so the seven-day block
+ * neither writes nor redraws there.
+ */
+export function fiveHourOnly(input: SessionMeasureInput): SessionMeasureInput {
+  return { ...input, rateLimits: input.rateLimits.filter(limit => limit.kind === 'five_hour') }
+}
+
+/** A well-formed 7-day reading: 45% of a week resetting at `resetsAt`, read at `at`. */
+export function sevenDay(fields: Partial<SevenDayReading> = {}): SevenDayReading {
+  return { percentUsed: 45, resetsAt: 3 * 86_400_000, at: 0, ...fields }
+}
+
+/**
+ * A measurement whose rate limits hold a 7-day window of `percentUsed`
+ * resetting at `resetsAt` (in milliseconds) and no 5-hour window, naming the
+ * units in `changed`.
+ */
+export function measuredWeek(percentUsed: number, resetsAt: number, changed: UsageUnit[] = ['rateLimits']): SessionMeasureInput {
+  return {
+    context: { window: 266_000 },
+    rateLimits: [{ kind: 'seven_day', percentUsed, resetsAt: new Date(resetsAt).toISOString() }],
+    changed,
+  }
+}
+
 /** What the 5-hour pill shows on the desktop app, or null when it is hidden. */
 export type FiveHourShown = {
   /** The parts' texts, left to right: `5h`, the share, the time left. */
@@ -438,6 +474,46 @@ export async function fiveHourShown($: Engine): Promise<FiveHourShown | null> {
     alt: svg?.props?.alt,
     fill: pill.props?.backgroundColor,
     card: elementsOf(card, el => el.type === 'Text').map(textOf),
+    isCardOnHover: card?.props?.display === 'none' && card.hover?.display === 'flex',
+  }
+}
+
+/** What the 7-day pill shows on the desktop app, or null when it is hidden. */
+export type SevenDayShown = {
+  /** The parts' texts, left to right: `7d`, the share. */
+  texts: string[]
+  /** The share's theme color: `warning` (amber), `error` (red) or none. */
+  color: unknown
+  /** The parts' kinds, left to right: `Text` alone, with no bar or icon. */
+  types: unknown[]
+  /** The pill's fill and outline. */
+  fill: unknown
+  outline: unknown
+  card: ShownLine[]
+  /** Whether the card is hidden until the pill is hovered. */
+  isCardOnHover: boolean
+}
+
+/** Mounts the band on the desktop app and reads the 7-day pill. */
+export async function sevenDayShown($: Engine): Promise<SevenDayShown | null> {
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const tree = await ui.drawn()
+  await ui.unmount()
+  const [pill] = elementsOf(tree, el => el.props?.key === 'seven-day')
+  if (pill === undefined) return null
+  const [card] = elementsOf(pill, el => el.props?.position === 'absolute')
+  const parts = (pill.children ?? []).filter(
+    (child): child is Drawn => typeof child === 'object' && child !== null && child !== card,
+  )
+  const texts = parts.filter(child => child.type === 'Text')
+  const lines = (card?.children ?? []).filter((child): child is Drawn => typeof child === 'object' && child !== null)
+  return {
+    texts: texts.map(textOf),
+    color: texts[1]?.props?.color,
+    types: parts.map(part => part.type),
+    fill: pill.props?.backgroundColor,
+    outline: pill.props?.borderColor,
+    card: lines.map(shownLine),
     isCardOnHover: card?.props?.display === 'none' && card.hover?.display === 'flex',
   }
 }

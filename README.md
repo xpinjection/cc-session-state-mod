@@ -31,9 +31,22 @@ The pill is hidden while no reading is known, such as on an API key, and once th
 
 The bar is drawn for this mod after the limit gauge of the token-weather-usage mod in [augiefra/claude-mods](https://github.com/augiefra/claude-mods) (Apache-2.0); see `NOTICE`.
 
+## The 7-day pill
+
+Right after the 5-hour pill and ahead of the cache pill; right after the context pill while the 5-hour pill is hidden, and first while both are hidden. A Claude subscription's weekly limit is shared by every session of the account, like its 5-hour limit, but it runs for a week: once it runs out, Claude Code waits until it resets, possibly for days. The pill is compact: `7d` and the share of the week used, such as `7d 12%`, with no bar, no time left and no icon.
+
+- The share used is in whole percent, rounded down, so `100%` shows only once the limit is reached.
+- Its color comes from the pace, the share used less the share of the week passed, in whole points (the week starts seven days before its reset), with the 5-hour pill's thresholds: green while not ahead of the clock, amber ahead of it, red more than 15 points ahead or from 90% used. In the week's first 4 hours the pace gives no color; 90% used is red at any time. The pill's tint and the share carry the color.
+
+Hover the pill for a card with the reset day and time and the time left (`Resets Fri 11 Dec at 10:00, in 2d 16h`, or `Limit reached · resets ...` at 100%), the pace in points (`8 points ahead of the clock`, or `Pace counts from 14:00` in the first 4 hours), while ahead of the clock when the limit runs out at this pace (`Runs out Thu 10 Dec around 14:34 at this pace`), and, dimmed, when the reading was taken (`Read at 17:58`, or `Read Fri 4 Dec at 17:58` when not today). The time left is in days and hours from a day (`2d 16h`), and as on the 5-hour pill under a day. The run-out time carries the week's average pace so far, the share used over the time passed since the week started, on to 100%: idle days pull it later and a busy stretch earlier, and it moves later while nothing is used.
+
+The pill is hidden while no reading is known, such as on an API key, and once the week has reset, until a reading of the next one arrives. It changes by itself as time passes, and the card follows within a minute. The latest reading is shared among the mod's sessions on the computer as the 5-hour one is, under the same rule: within one week the higher share wins; a new week, or another account, takes over at once. A session left idle shows what the others used within a minute, and after an app restart the pill shows the latest reading at once, before any response. Use from claude.ai or other computers counts toward the limit but reaches no session here: the pill can show less than the account has used, never more.
+
+The run-out line follows the 7-day run-out estimate of the token-weather-usage mod in [augiefra/claude-mods](https://github.com/augiefra/claude-mods) (Apache-2.0): the week's average pace so far, carried on to 100%. No code or drawing is taken from it.
+
 ## The cache pill
 
-Right after the 5-hour pill, or right after the context pill while the 5-hour pill is hidden. Claude Code keeps the start of the main conversation in the prompt cache for 5 minutes or 1 hour after each request; once that lapses, or after a model switch, the next message writes the whole context to the cache again. The pill shows that cache as Claude Code reports it, beside an hourglass:
+Right after the 7-day pill; right after the 5-hour pill while the 7-day pill is hidden, and right after the context pill while both are hidden. Claude Code keeps the start of the main conversation in the prompt cache for 5 minutes or 1 hour after each request; once that lapses, or after a model switch, the next message writes the whole context to the cache again. The pill shows that cache as Claude Code reports it, beside an hourglass:
 
 - the time the cache stays warm, in whole minutes rounded down: `47 min`, then `< 1 min`;
 - near the end, in amber, the tokens at stake: `4 min · 741k at stake`, from 10 minutes before the expiry on a 1-hour cache and from 1 minute before on a 5-minute one;
@@ -50,7 +63,7 @@ It follows the main conversation only: subagents change nothing. It appears with
 
 ## The subagents pill
 
-Last in the band, right after the cache pill. It shows the subagents the main conversation started: a robot, how many, and how many are still active, such as `7 · 2 active`, or `7` once all have ended. It is hidden until the conversation's first subagent.
+Last in the band, right after the last other pill shown. It shows the subagents the main conversation started: a robot, how many, and how many are still active, such as `7 · 2 active`, or `7` once all have ended. It is hidden until the conversation's first subagent.
 
 - It counts each Agent call of the main conversation that started an agent, and an agent Claude Code lists as started from the main conversation with no Agent call (a plugin's, say) while it is listed. An agent's own subagents, teammates and a workflow's agents do not count.
 - An agent is active while it waits to start, runs, or waits on work of its own.
@@ -78,7 +91,7 @@ The mod keeps two small values with the conversation itself:
 
 Claude Code stores each value in the session's transcript as a notice with no text, at most once per turn. The model never reads them, so they add nothing to the context the mod measures, and you do not see them in the conversation. That is how a rewind, a branch, a reload or a restart brings back the right reading and the right `missed` mark.
 
-Besides those, the mod keeps one small value in its own store, a JSON file of the plugin's under Claude Code's configuration folder (`~/.claude/plugins/store/`): the latest 5-hour limit reading, its share used, its reset time and when it was taken. Every session of the mod on the computer reads and writes it, which is how they share the reading; nothing from the conversation goes there, and the model never reads it.
+Besides those, the mod keeps two small values in its own store, a JSON file of the plugin's under Claude Code's configuration folder (`~/.claude/plugins/store/`): the latest 5-hour and 7-day limit readings, each its share used, its reset time and when it was taken. Every session of the mod on the computer reads and writes them, which is how they share the readings; nothing from the conversation goes there, and the model never reads it.
 
 For the subagents pill the mod reads the main conversation's transcript through Claude Code. What it read, with what Claude Code listed of the ended agents, is kept only for the running session: never with the conversation, in the store or anywhere else, and the model never reads it.
 
@@ -102,7 +115,7 @@ The repository root is the plugin folder. To load the mod from your working copy
 
 Then start a new session in the desktop app's Code tab. A hook that fails, or a module that does not load, shows as one dim line in the transcript naming the plugin (`session-state`).
 
-To stop loading the mod, remove those entries. Values the mod has already kept in transcripts stay there and are harmless, as does its store's file of three numbers.
+To stop loading the mod, remove those entries. Values the mod has already kept in transcripts stay there and are harmless, as does its store's file, which holds the latest 5-hour and 7-day readings, three numbers each.
 
 ## Check it
 

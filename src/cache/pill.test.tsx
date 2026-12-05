@@ -13,6 +13,7 @@ import {
   promptCache,
   reading,
   restoredKept,
+  sevenDay,
   type CacheWorld,
 } from '../testkit'
 import { LOOKS } from './hourglass'
@@ -43,7 +44,7 @@ test('the cache pill is drawn right of the context pill', async ($, on) => {
   expect(keys).toEqual(['context', 'cache'])
 })
 
-test('with the 5-hour pill shown, the cache pill is drawn right of it', async ($, on) => {
+test('with the 5-hour pill shown and the 7-day pill hidden, the cache pill is drawn right after the 5-hour pill', async ($, on) => {
   on('state.get', { plugin: 'session-state', key: 'reading' }, () => ({ value: { value: reading(), version: 1 } }))
   on('state.get', { plugin: 'session-state', key: 'fiveHour' }, () => ({ value: { value: fiveHour(), version: 1 } }))
   figures(on, { promptCache: promptCache() })
@@ -51,11 +52,28 @@ test('with the 5-hour pill shown, the cache pill is drawn right of it', async ($
   expect(await pillKeys($)).toEqual(['context', 'five-hour', 'cache'])
 })
 
-test('while the 5-hour pill is hidden, the cache pill is drawn right after the context pill', async ($, on) => {
+test('while both limit pills are hidden, the cache pill is drawn right after the context pill', async ($, on) => {
   on('state.get', { plugin: 'session-state', key: 'reading' }, () => ({ value: { value: reading(), version: 1 } }))
   figures(on, { promptCache: promptCache() })
 
   expect(await pillKeys($)).toEqual(['context', 'cache'])
+})
+
+test('with the 5-hour pill hidden and the 7-day pill shown, the cache pill is drawn right after the 7-day pill', async ($, on) => {
+  on('state.get', { plugin: 'session-state', key: 'reading' }, () => ({ value: { value: reading(), version: 1 } }))
+  on('state.get', { plugin: 'session-state', key: 'sevenDay' }, () => ({ value: { value: sevenDay(), version: 1 } }))
+  figures(on, { promptCache: promptCache() })
+
+  expect(await pillKeys($)).toEqual(['context', 'seven-day', 'cache'])
+})
+
+test('with every limit pill shown, the cache pill is drawn right after the 7-day pill', async ($, on) => {
+  on('state.get', { plugin: 'session-state', key: 'reading' }, () => ({ value: { value: reading(), version: 1 } }))
+  on('state.get', { plugin: 'session-state', key: 'fiveHour' }, () => ({ value: { value: fiveHour(), version: 1 } }))
+  on('state.get', { plugin: 'session-state', key: 'sevenDay' }, () => ({ value: { value: sevenDay(), version: 1 } }))
+  figures(on, { promptCache: promptCache() })
+
+  expect(await pillKeys($)).toEqual(['context', 'five-hour', 'seven-day', 'cache'])
 })
 
 test('the pill is hidden before the first response', async ($, on) => {

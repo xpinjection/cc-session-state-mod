@@ -13,6 +13,7 @@ import {
   promptCache,
   quiet,
   reading,
+  sevenDay,
   store,
   subagent,
   subagents,
@@ -36,11 +37,13 @@ function holding(on: On, value: Subagents | null, list: AgentInfo[] = []) {
   return held
 }
 
-/** The other blocks beneath: a context reading, a 5-hour reading and the prompt cache, each shown or not. */
-function others(on: On, shown: { context: boolean; fiveHour: boolean; cache: boolean }) {
+/** The other blocks beneath: a context reading, a 5-hour reading, a 7-day reading and the prompt cache, each shown or not. */
+function others(on: On, shown: { context: boolean; fiveHour: boolean; sevenDay?: boolean; cache: boolean }) {
   if (shown.context) on('state.get', { plugin: 'session-state', key: 'reading' }, () => ({ value: { value: reading(), version: 1 } }))
   const fiveHourValue = shown.fiveHour ? fiveHour({ percentUsed: 37, resetsAt: NOW + 2 * HOUR, at: NOW - MIN }) : null
   on('state.get', { plugin: 'session-state', key: 'fiveHour' }, () => ({ value: { value: fiveHourValue, version: 1 } }))
+  const sevenDayValue = shown.sevenDay === true ? sevenDay({ percentUsed: 12, resetsAt: NOW + 3 * 24 * HOUR, at: NOW - MIN }) : null
+  on('state.get', { plugin: 'session-state', key: 'sevenDay' }, () => ({ value: { value: sevenDayValue, version: 1 } }))
   store(on)
   cacheEngine(on, {
     promptCache: shown.cache ? promptCache({ expiresAt: NOW + 40 * MIN }) : undefined,
@@ -68,14 +71,23 @@ function seven(): { value: Subagents; list: AgentInfo[] } {
 
 test('with every pill shown, the subagents pill is drawn right of the cache pill', async ($, on) => {
   mock.clock(on, { now: NOW })
-  others(on, { context: true, fiveHour: true, cache: true })
+  others(on, { context: true, fiveHour: true, sevenDay: true, cache: true })
   const { value, list } = seven()
   holding(on, value, list)
 
-  expect(await pillKeys($)).toEqual(['context', 'five-hour', 'cache', 'subagents'])
+  expect(await pillKeys($)).toEqual(['context', 'five-hour', 'seven-day', 'cache', 'subagents'])
 })
 
-test('while the cache pill is hidden, the subagents pill is drawn right after the 5-hour pill', async ($, on) => {
+test('while the cache pill is hidden, the subagents pill is drawn right after the 7-day pill', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  others(on, { context: true, fiveHour: true, sevenDay: true, cache: false })
+  const { value, list } = seven()
+  holding(on, value, list)
+
+  expect(await pillKeys($)).toEqual(['context', 'five-hour', 'seven-day', 'subagents'])
+})
+
+test('while the cache and 7-day pills are hidden, the subagents pill is drawn right after the 5-hour pill', async ($, on) => {
   mock.clock(on, { now: NOW })
   others(on, { context: true, fiveHour: true, cache: false })
   const { value, list } = seven()

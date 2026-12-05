@@ -7,8 +7,8 @@ import { BAR, LOOKS, bar, barAlt } from './bar'
 import { armLook, hasLookedAtStore, heldReading } from './block'
 import { fiveHourView, nextLook, type Tone } from './view'
 
-/** The share's color for each tone: the theme's own, readable on light and dark. */
-const TEXT_COLOR: Readonly<Record<Tone, 'warning' | 'error' | undefined>> = {
+/** The share's color for each tone: the theme's own, readable on light and dark. The 7-day pill uses it too. */
+export const TEXT_COLOR: Readonly<Record<Tone, 'warning' | 'error' | undefined>> = {
   green: undefined,
   amber: 'warning',
   red: 'error',

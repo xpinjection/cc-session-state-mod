@@ -11,7 +11,7 @@ The repository root is the plugin `session-state`: `.claude-plugin/plugin.json`,
 - `src/band.tsx` draws the band: one `AbovePrompt` row of pills on the desktop surface only.
 - `src/blocks.ts` lists the blocks in the order their pills show. A new block is a folder under `src/` (as `src/context/`) plus one line in `blocks.ts`; it returns a `Pill` description or `null`.
 - A block declares its kept values in `types/index.d.ts` and writes them through one helper that always passes `lasts: "transcript"`; it checks every value the engine restores before use.
-- A value that belongs to the account, not to the conversation, is a session value written without `lasts`, through a helper of its own that says why, and shared among sessions through `$.store`: the five-hour block's `fiveHour` (add-five-hour-block).
+- A value that belongs to the account, not to the conversation, is a session value written without `lasts`, through a helper of its own that says why, and shared among sessions through `$.store`: the five-hour block's `fiveHour` (add-five-hour-block) and the seven-day block's `sevenDay` (add-seven-day-block).
 - A value read again from the main conversation's transcript in each new process is a session value written without `lasts`, through a helper of its own that says why, so a rewind, a branch or a resume never brings an old one back: the subagents block's `subagents` (add-subagents-block).
 - `src/testkit.ts` holds the shared test fixtures.
 
@@ -103,6 +103,6 @@ Seen in the app (Claude Code 2.1.335). The change named at the end of each line 
 ### Validator rules tsc does not catch
 
 - `$` may only be passed to a function declared at the top of a file or imported from one, never to a function held in a variable or a list: that is why `src/blocks.ts` calls each block by name.
-- One plugin may not register the same event twice without a matcher, or twice under the same matcher. The validator's `hooks:` line shows what is taken (the context block holds bare `session.start`, `turn.complete` and `session.compact`); a second hook on one of those needs a matcher of its own, as `on('session.compact', { trigger: ['manual', 'auto', 'plugin'] }, ...)`.
+- One plugin may not register the same event twice without a matcher, or twice under the same matcher. The validator's `hooks:` line shows what is taken (the context block holds bare `session.start`, `turn.complete` and `session.compact`); a second hook on one of those needs a matcher of its own, as `on('session.compact', { trigger: ['manual', 'auto', 'plugin'] }, ...)`. A matcher on an array field holds when some element matches one of its values, so the seven-day block's `session.measure` hook, beside the five-hour block's bare one, names every usage unit (`{ changed: ['context', 'rateLimits', 'cost', 'promptCache'] }`) and still hears every measurement (add-seven-day-block).
 - A `$.state` reference constant may be used only as the reference of `$.state` calls. A hook's matcher repeats it inline (`on('state.set', { plugin: 'session-state', key: 'reading' }, ...)`); passing the constant there is refused.
 - The `$.state` contract `types/index.d.ts` must be self-contained: no `import`, `export … from` or reference. Spell an engine type out there and hold it to the engine's in a source file, as `src/cache/causes.ts` does for the miss causes.

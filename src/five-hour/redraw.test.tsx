@@ -1,11 +1,13 @@
 // The 5-hour pill changes on its own as time passes: each drawing sets one
 // timer, which looks at the store for other sessions' readings and redraws.
+// Each measurement holds the 5-hour window alone, so the 7-day pill's own
+// timer redraws nothing here (src/seven-day/redraw.test.tsx).
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { On } from 'claude-code'
 
 import type { FiveHourReading } from '../../types'
-import { BAND, fiveHour, fiveHourShown, measured, quiet, store } from '../testkit'
+import { BAND, fiveHour, fiveHourOnly, fiveHourShown, measured, quiet, store } from '../testkit'
 
 const MIN = 60_000
 const SEC = 1_000
@@ -43,7 +45,7 @@ async function draw($: Parameters<typeof fiveHourShown>[0]) {
 
 test('when a minute passes, the pill shows a minute less', async ($, on) => {
   const { clock, redraws } = engine(on, at(11, 37, 20))
-  await $.session.measure(measured(37, RESETS))
+  await $.session.measure(fiveHourOnly(measured(37, RESETS)))
 
   expect((await fiveHourShown($))?.texts[2]).toBe('· 2h 22m')
   await clock.advance(40 * SEC)
@@ -59,7 +61,7 @@ test('when a minute passes, the pill shows a minute less', async ($, on) => {
 
 test('as the clock catches up, an amber pill turns green with nothing used', async ($, on) => {
   const { clock, redraws } = engine(on, at(12, 0))
-  await $.session.measure(measured(65, RESETS))
+  await $.session.measure(fiveHourOnly(measured(65, RESETS)))
 
   expect((await fiveHourShown($))?.color).toBe('warning')
   for (let minute = 0; minute < 15; minute += 1) {
@@ -75,7 +77,7 @@ test('as the clock catches up, an amber pill turns green with nothing used', asy
 
 test('when the first 15 minutes end, the pill turns amber on its own', async ($, on) => {
   const { clock, redraws } = engine(on, at(9, 14, 30))
-  await $.session.measure(measured(12, RESETS))
+  await $.session.measure(fiveHourOnly(measured(12, RESETS)))
 
   expect((await fiveHourShown($))?.color).toBeUndefined()
   await clock.advance(30 * SEC)
@@ -85,7 +87,7 @@ test('when the first 15 minutes end, the pill turns amber on its own', async ($,
 
 test('at the reset the pill hides on its own, then looks every minute', async ($, on) => {
   const { clock, redraws } = engine(on, at(13, 59, 20))
-  await $.session.measure(measured(97, RESETS))
+  await $.session.measure(fiveHourOnly(measured(97, RESETS)))
 
   expect((await fiveHourShown($))?.texts[2]).toBe('· < 1 min')
   await clock.advance(40 * SEC)
@@ -97,7 +99,7 @@ test('at the reset the pill hides on its own, then looks every minute', async ($
 
 test("another session's reading shows within a minute in a session left idle", async ($, on) => {
   const { clock, held } = engine(on, at(12, 0))
-  await $.session.measure(measured(20, RESETS))
+  await $.session.measure(fiveHourOnly(measured(20, RESETS)))
   expect((await fiveHourShown($))?.texts[1]).toBe('20%')
 
   // Session B reads 65% of the same window and writes it.
@@ -143,7 +145,7 @@ test('with nothing stored, the pill stays hidden and looks again a minute after 
 
 test('a store read that rejects leaves the pill as it was', async ($, on) => {
   const { clock, held, redraws } = engine(on, at(12, 0))
-  await $.session.measure(measured(40, RESETS))
+  await $.session.measure(fiveHourOnly(measured(40, RESETS)))
   expect((await fiveHourShown($))?.texts[1]).toBe('40%')
 
   held.put('fiveHour', fiveHour({ percentUsed: 65, resetsAt: RESETS, at: at(12, 0, 10) }))
@@ -155,7 +157,7 @@ test('a store read that rejects leaves the pill as it was', async ($, on) => {
 
 test('the end of the session stops the timer', async ($, on) => {
   const { clock, redraws } = engine(on, at(12, 0))
-  await $.session.measure(measured(40, RESETS))
+  await $.session.measure(fiveHourOnly(measured(40, RESETS)))
   await draw($)
 
   await $.session.end({ reason: 'prompt_input_exit', sessionId: 'session-1', resume: { id: 'session-1' } })

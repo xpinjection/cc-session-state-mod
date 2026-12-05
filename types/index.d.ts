@@ -81,13 +81,8 @@ export type Cache = {
   sessionId: string
 }
 
-/**
- * The latest reading of the account's 5-hour rate-limit window that any of
- * the mod's sessions on the computer took. Shared through the mod's store
- * (key `fiveHour`) and held as a session value without `lasts`: it belongs
- * to the account, not to a conversation.
- */
-export type FiveHourReading = {
+/** A reading of one of the account's rate-limit windows, as a session took it. */
+export type LimitReading = {
   /** The share of the window used, 0 to 100, as Claude Code reports it. */
   percentUsed: number
   /** When the window resets, in `$.clock.now()`'s milliseconds. */
@@ -95,6 +90,22 @@ export type FiveHourReading = {
   /** When a session took the reading, in `$.clock.now()`'s milliseconds. */
   at: number
 }
+
+/**
+ * The latest reading of the account's 5-hour rate-limit window that any of
+ * the mod's sessions on the computer took. Shared through the mod's store
+ * (key `fiveHour`) and held as a session value without `lasts`: it belongs
+ * to the account, not to a conversation.
+ */
+export type FiveHourReading = LimitReading
+
+/**
+ * The latest reading of the account's 7-day (weekly) rate-limit window that
+ * any of the mod's sessions on the computer took. Shared through the mod's
+ * store (key `sevenDay`) and held as a session value without `lasts`: it
+ * belongs to the account, not to a conversation.
+ */
+export type SevenDayReading = LimitReading
 
 /** How a subagent's run ended. */
 export type SubagentEnd = 'completed' | 'failed' | 'stopped'
@@ -150,6 +161,7 @@ declare module 'claude-code' {
       reading: Reading | null
       cache: Cache | null
       fiveHour: FiveHourReading | null
+      sevenDay: SevenDayReading | null
       subagents: Subagents | null
     }
   }

@@ -55,15 +55,18 @@ function measure(reading: FiveHourReading | null, now: number) {
   }
 }
 
-/** The tone: red from 90% used, or past the first 15 minutes more than 15 points ahead; amber ahead; else green. */
-function toneOf(used: number, pace: number, isEarly: boolean): Tone {
+/**
+ * The tone: red from 90% used, or past the window's first minutes more than
+ * 15 points ahead; amber ahead; else green. The 7-day pill uses it too.
+ */
+export function toneOf(used: number, pace: number, isEarly: boolean): Tone {
   if (used >= RED_USED || (!isEarly && pace > RED_PACE)) return 'red'
   if (!isEarly && pace > 0) return 'amber'
   return 'green'
 }
 
-/** The card's pace line. */
-function paceLine(pace: number, isEarly: boolean, graceEnds: number): string {
+/** The card's pace line; the 7-day pill's card uses it too. */
+export function paceLine(pace: number, isEarly: boolean, graceEnds: number): string {
   if (isEarly) return `Pace counts from ${clockTime(graceEnds)}`
   if (pace > 0) return `${points(pace)} ahead of the clock`
   if (pace < 0) return `${points(-pace)} behind the clock`

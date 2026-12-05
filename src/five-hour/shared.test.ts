@@ -108,20 +108,36 @@ test("this session's reading comes from the 5-hour window alone", () => {
     { kind: 'seven_day', percentUsed: 6, resetsAt: '2026-12-11T09:00:00.000Z' },
     { kind: 'five_hour', percentUsed: 37.8, resetsAt },
   ]
-  expect(ownReading(limits, T14)).toEqual({ percentUsed: 37.8, resetsAt: Date.parse(resetsAt), at: T14 })
+  expect(ownReading(limits, 'five_hour', T14)).toEqual({ percentUsed: 37.8, resetsAt: Date.parse(resetsAt), at: T14 })
 })
 
 test('without a 5-hour window, or one with no reset time we can read, there is no reading', () => {
-  expect(ownReading([], T14)).toBeNull()
-  expect(ownReading([{ kind: 'seven_day', percentUsed: 6, resetsAt: '2026-12-11T09:00:00.000Z' }], T14)).toBeNull()
-  expect(ownReading([{ kind: 'five_hour', percentUsed: 6 }], T14)).toBeNull()
-  expect(ownReading([{ kind: 'five_hour', percentUsed: 6, resetsAt: 'soon' }], T14)).toBeNull()
+  expect(ownReading([], 'five_hour', T14)).toBeNull()
+  expect(ownReading([{ kind: 'seven_day', percentUsed: 6, resetsAt: '2026-12-11T09:00:00.000Z' }], 'five_hour', T14)).toBeNull()
+  expect(ownReading([{ kind: 'five_hour', percentUsed: 6 }], 'five_hour', T14)).toBeNull()
+  expect(ownReading([{ kind: 'five_hour', percentUsed: 6, resetsAt: 'soon' }], 'five_hour', T14)).toBeNull()
+})
+
+test("given the 7-day kind, this session's reading comes from the 7-day window alone", () => {
+  const resetsAt = '2026-12-11T09:00:00.000Z'
+  const limits = [
+    { kind: 'five_hour', percentUsed: 37.8, resetsAt: '2026-12-05T15:20:00.000Z' },
+    { kind: 'seven_day', percentUsed: 6, resetsAt },
+  ]
+  expect(ownReading(limits, 'seven_day', T14)).toEqual({ percentUsed: 6, resetsAt: Date.parse(resetsAt), at: T14 })
+})
+
+test('without a 7-day window, or one with no reset time we can read, there is no 7-day reading', () => {
+  expect(ownReading([], 'seven_day', T14)).toBeNull()
+  expect(ownReading([{ kind: 'five_hour', percentUsed: 6, resetsAt: '2026-12-05T15:20:00.000Z' }], 'seven_day', T14)).toBeNull()
+  expect(ownReading([{ kind: 'seven_day', percentUsed: 6 }], 'seven_day', T14)).toBeNull()
+  expect(ownReading([{ kind: 'seven_day', percentUsed: 6, resetsAt: 'next week' }], 'seven_day', T14)).toBeNull()
 })
 
 test("this session's share is held to 0..100", () => {
   const resetsAt = '2026-12-05T15:20:00.000Z'
-  expect(ownReading([{ kind: 'five_hour', percentUsed: 104, resetsAt }], T14)?.percentUsed).toBe(100)
-  expect(ownReading([{ kind: 'five_hour', percentUsed: -2, resetsAt }], T14)?.percentUsed).toBe(0)
+  expect(ownReading([{ kind: 'five_hour', percentUsed: 104, resetsAt }], 'five_hour', T14)?.percentUsed).toBe(100)
+  expect(ownReading([{ kind: 'five_hour', percentUsed: -2, resetsAt }], 'five_hour', T14)?.percentUsed).toBe(0)
 })
 
 test('two readings are the same when share, reset time and time taken match', () => {

@@ -1,18 +1,22 @@
-// The 5-hour reading the mod's sessions share: the check of a value read from
-// the store, this session's reading from Claude Code's rate limits, and the
-// rule that says which of two readings wins. Pure.
+// The rate-limit readings the mod's sessions share, the 5-hour one and the
+// seven-day block's: the check of a value read from the store, this session's
+// reading of a window from Claude Code's rate limits, and the rule that says
+// which of two readings wins. Pure; nothing here reads a window's length.
 import type { SessionRateLimit } from 'claude-code'
 
-import type { FiveHourReading } from '../../types'
+import type { LimitReading } from '../../types'
 
 /**
  * Two readings are of the same window when their reset times are less than
  * this apart. Claude Code gave the same whole minute in every reading of a
  * window (design.md, Findings); the margin keeps the rule right should it
- * round differently, and stays far below the 5 hours between one account's
- * windows.
+ * round differently, and stays far below the 5 hours (or the week) between
+ * one account's windows.
  */
 export const SAME_WINDOW = 60_000
+
+/** The subscription windows a block reads, as Claude Code names their kinds. */
+export type WindowKind = 'five_hour' | 'seven_day'
 
 const isTime = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
@@ -25,7 +29,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * be edited by anyone with access to it, and an older version of the mod may
  * have written it, so it is input, checked before use.
  */
-export function asReading(value: unknown): FiveHourReading | null {
+export function asReading(value: unknown): LimitReading | null {
   if (!isRecord(value)) return null
   const { percentUsed, resetsAt, at } = value
   const isWellFormed =
@@ -39,23 +43,23 @@ export function asReading(value: unknown): FiveHourReading | null {
 }
 
 /**
- * This session's reading of the 5-hour window from Claude Code's rate limits,
- * taken at `now`; null when they hold no 5-hour window with a reset time.
+ * This session's reading of the window of `kind` from Claude Code's rate
+ * limits, taken at `now`; null when they hold no such window with a reset time.
  */
-export function ownReading(rateLimits: readonly SessionRateLimit[], now: number): FiveHourReading | null {
-  const window = rateLimits.find(limit => limit.kind === 'five_hour')
+export function ownReading(rateLimits: readonly SessionRateLimit[], kind: WindowKind, now: number): LimitReading | null {
+  const window = rateLimits.find(limit => limit.kind === kind)
   if (window?.resetsAt === undefined) return null
   const percentUsed = Math.min(100, Math.max(0, window.percentUsed))
   return asReading({ percentUsed, resetsAt: Date.parse(window.resetsAt), at: Math.round(now) })
 }
 
 /** Whether two readings are of the same window. */
-export function isSameWindow(a: FiveHourReading, b: FiveHourReading): boolean {
+export function isSameWindow(a: LimitReading, b: LimitReading): boolean {
   return Math.abs(a.resetsAt - b.resetsAt) < SAME_WINDOW
 }
 
 /** Whether two readings say the same: share, reset time and when taken. */
-export function isSameReading(a: FiveHourReading | null, b: FiveHourReading | null): boolean {
+export function isSameReading(a: LimitReading | null, b: LimitReading | null): boolean {
   if (a === null || b === null) return a === b
   return a.percentUsed === b.percentUsed && a.resetsAt === b.resetsAt && a.at === b.at
 }
@@ -67,7 +71,7 @@ export function isSameReading(a: FiveHourReading | null, b: FiveHourReading | nu
  * a window the share only grows, so the order sessions write in cannot lower
  * it; across windows a reset or a switch of account takes over at once.
  */
-export function merge(a: FiveHourReading | null, b: FiveHourReading | null, now: number): FiveHourReading | null {
+export function merge(a: LimitReading | null, b: LimitReading | null, now: number): LimitReading | null {
   if (a === null) return b
   if (b === null) return a
   const isAReset = a.resetsAt <= now
