@@ -1,9 +1,9 @@
 // Shared fixtures for the mod's tests: what the engine answers beneath the
 // plugin, and the band's site as a surface mounts it. Imported by tests only.
-import type { On, SessionContextUsage, SessionMessage } from 'claude-code'
+import type { On, SessionContextUsage, SessionMessage, SessionPromptCache } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 
-import type { Reading } from '../types'
+import type { Cache, Reading } from '../types'
 
 /** The band above the prompt, as a surface asks the plugin to draw it. */
 export const BAND = {
@@ -58,6 +58,8 @@ export const SUMMARY: SessionMessage = {
 export type World = {
   context: SessionContextUsage
   sessionId: string
+  /** The prompt cache's figures; none when not given. */
+  promptCache?: SessionPromptCache
 }
 
 /**
@@ -66,9 +68,10 @@ export type World = {
  */
 export function engine(on: On, world: World) {
   on('session.usage', () => ({
-    value: { startedAt: 0, context: world.context, rateLimits: [] },
+    value: { startedAt: 0, context: world.context, rateLimits: [], promptCache: world.promptCache },
   }))
   on('session.id', () => ({ value: world.sessionId }))
+  on('session.model', () => ({ value: 'claude-opus-5-5' }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
 }
@@ -80,6 +83,7 @@ export function engine(on: On, world: World) {
 export function kept(on: On, value: unknown) {
   on('state.get', () => ({ value: { value: value as Reading | null, version: 1 } }))
   on('session.id', () => ({ value: 'session-1' }))
+  quiet(on)
 }
 
 /** A well-formed reading, as the block keeps one. */
@@ -153,4 +157,168 @@ export function restored(on: On, value: unknown) {
     if (kept.value?.version !== 0) return kept
     return { value: { value: value as Reading | null, version: 1 } }
   })
+}
+
+/** A well-formed kept value of the cache block, as it keeps one. */
+export function cache(fields: Partial<Cache> = {}): Cache {
+  return {
+    cached: 741_000,
+    model: 'claude-opus-5-5',
+    miss: null,
+    compacted: false,
+    expiresAt: null,
+    ttl: null,
+    sessionId: 'session-1',
+    ...fields,
+  }
+}
+
+/** Claude Code's figures for a warm 1-hour cache that would write 741,000 tokens again. */
+export function promptCache(fields: Partial<SessionPromptCache> = {}): SessionPromptCache {
+  return { isWarm: true, expiresAt: 3_600_000, ttl: '1h', recacheTokens: 741_000, ...fields }
+}
+
+/** The session as the engine reports it to the cache block, changed by the test between events. */
+export type CacheWorld = {
+  /** `$.session.usage().promptCache`; absent before Claude Code reports one. */
+  promptCache: SessionPromptCache | undefined
+  model: string
+  sessionId: string
+}
+
+/**
+ * Stands for the engine of a session with nothing to show yet: no context
+ * size and no prompt cache.
+ */
+export function quiet(on: On) {
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 266_000 }, rateLimits: [] } }))
+}
+
+/** Stands for the engine beneath the plugin: the cache figures, the model and the session id from `world`. */
+export function cacheEngine(on: On, world: CacheWorld) {
+  on('session.usage', () => ({
+    value: { startedAt: 0, context: { window: 1_000_000 }, rateLimits: [], promptCache: world.promptCache },
+  }))
+  on('session.id', () => ({ value: world.sessionId }))
+  on('session.model', () => ({ value: world.model }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.end', (_, e) => ({ sessionId: e.sessionId }))
+}
+
+/**
+ * A model request's response as the API reports it: what it read from and
+ * wrote to the cache, and the figures Claude Code reports once it is in
+ * (left as they were when not given). Null: no response arrived.
+ */
+export type Response = {
+  read: number
+  write: number
+  after?: SessionPromptCache
+  /** The model id the API reports; the session's when not given. */
+  apiModel?: string
+} | null
+
+/** Where a request is made: its turn, its place in the turn, and a subagent's id. */
+export type RequestAt = { turnId: string; index?: number; agentId?: string }
+
+/**
+ * Stands for the engine sending each model request: answers `turn.step` with
+ * the response `send` is given, updating `world`'s figures as Claude Code
+ * does. Returns `send`, which raises one request and resolves to its result.
+ */
+export function requests($: Engine, on: On, world: CacheWorld) {
+  let response: Response = null
+  on('turn.step', async function* (_, e) {
+    if (response?.after !== undefined) world.promptCache = response.after
+    return {
+      turnId: e.turnId,
+      index: e.index,
+      answer: '',
+      toolUses: [],
+      stopReason: response === null ? null : 'end_turn',
+      usage:
+        response === null
+          ? null
+          : {
+              input_tokens: 2,
+              output_tokens: 40,
+              cache_read_input_tokens: response.read,
+              cache_creation_input_tokens: response.write,
+              model: response.apiModel ?? world.model,
+            },
+    }
+  })
+  return async (at: RequestAt, answer: Response) => {
+    response = answer
+    const stream = $.turn.step({
+      turnId: at.turnId,
+      index: at.index ?? 0,
+      model: world.model,
+      messageCount: 3,
+      ...(at.agentId === undefined ? {} : { agentId: at.agentId }),
+    })
+    return resultOf(stream)
+  }
+}
+
+/** Reads a streaming event to its end and resolves to its result, the stream's return value. */
+export async function resultOf<C, R>(stream: AsyncGenerator<C, R>): Promise<R> {
+  let step = await stream.next()
+  while (step.done !== true) step = await stream.next()
+  return step.value
+}
+
+/** What the cache pill shows on the desktop app, or null when it is hidden. */
+export type CacheShown = {
+  /** The pill's text; null when the mark shows alone. */
+  text: string | null
+  /** The text's theme color: `warning` (amber), `error` (red) or none. */
+  color: unknown
+  isDim: boolean
+  missed: boolean
+  /** The hourglass's SVG source. */
+  icon: string
+  /** The pill's fill. */
+  fill: unknown
+  card: string[]
+}
+
+/** Mounts the band on the desktop app and reads the cache pill. */
+export async function cacheShown($: Engine): Promise<CacheShown | null> {
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const tree = await ui.drawn()
+  await ui.unmount()
+  const [pill] = elementsOf(tree, el => el.props?.key === 'cache')
+  if (pill === undefined) return null
+  const children = (pill.children ?? []).filter((child): child is Drawn => typeof child === 'object' && child !== null)
+  const texts = children.filter(child => child.type === 'Text')
+  const main = texts.find(text => textOf(text) !== 'missed')
+  const [card] = elementsOf(pill, el => el.props?.position === 'absolute')
+  return {
+    text: main === undefined ? null : textOf(main),
+    color: main?.props?.color,
+    isDim: main?.props?.dimColor === true,
+    missed: texts.some(text => textOf(text) === 'missed' && text.props?.color === 'warning'),
+    icon: String(children.find(child => child.type === 'Svg')?.props?.source),
+    fill: pill.props?.backgroundColor,
+    card: elementsOf(card, el => el.type === 'Text').map(textOf),
+  }
+}
+
+/**
+ * Stands for a cache value the engine restored ahead of `session.start`, as
+ * the block's restore hook passed it on (`restoredCache`): the kept value
+ * reads so until the plugin writes its own.
+ */
+export function restoredKept(on: On, value: unknown) {
+  on('state.get', { plugin: 'session-state', key: 'cache' }, async (_, e, next) => {
+    const kept = await next(e)
+    if (kept.value?.version !== 0) return kept
+    return { value: { value: value as Cache | null, version: 1 } }
+  })
+}
+
+/** A slash command as the person runs it from the prompt box: `/command args`. */
+export function slash(command: string, args = '') {
+  return { command, args, origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } } as const
 }

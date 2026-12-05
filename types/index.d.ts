@@ -1,4 +1,5 @@
-// The mod's kept values: its type contract for `$.state`.
+// The mod's kept values: its type contract for `$.state`. Self-contained:
+// the validator refuses imports here.
 
 /**
  * The context block's latest reading of the main conversation's context,
@@ -19,8 +20,69 @@ export type Reading = {
   sessionId: string
 }
 
+/**
+ * A cause Claude Code gives for a prompt cache miss: its `PromptCacheMissCause`,
+ * spelled out (src/cache/causes.ts holds them to it).
+ */
+export type MissCause =
+  | 'system_prompt_changed'
+  | 'tools_changed'
+  | 'model_changed'
+  | 'fast_mode_changed'
+  | 'cache_scope_or_ttl_changed'
+  | 'betas_changed'
+  | 'effort_changed'
+  | 'thinking_mode_changed'
+  | 'thinking_display_changed'
+  | 'auto_mode_changed'
+  | 'overage_changed'
+  | 'extra_body_changed'
+  | 'defer_loading_changed'
+  | 'messages_rewritten'
+  | 'ttl_expired_5m'
+  | 'ttl_expired_1h'
+  | 'likely_server_side'
+  | 'unknown'
+
+/** A main-thread turn's misses of the prompt cache, kept until the next turn's first response. */
+export type CacheMiss = {
+  /** The turn that missed. */
+  turnId: string
+  /** Claude Code's causes, each once; none when it gave none. */
+  causes: MissCause[]
+  /** The tokens the turn's misses wrote to the cache again, summed. */
+  written: number
+}
+
+/**
+ * What the cache block keeps of the main conversation's prompt cache, kept
+ * with the conversation (`lasts: "transcript"`). Claude Code's own figures
+ * are read while drawing, never kept.
+ */
+export type Cache = {
+  /** The tokens the last main-thread request read from and wrote to the cache. */
+  cached: number
+  /** `$.session.model()` when that request was sent. */
+  model: string
+  /** The current turn's misses; null when it has none. */
+  miss: CacheMiss | null
+  /** True when a main-thread compaction came after that request. */
+  compacted: boolean
+  /**
+   * When the cache expires, as Claude Code reported it after that request, in
+   * `$.clock.now()`'s milliseconds; null when it reported none, or the value
+   * was restored into a rewind or a branch. Drawn from only while Claude Code
+   * reports nothing (after a restart or a resume).
+   */
+  expiresAt: number | null
+  /** The cache's lifetime as Claude Code reported it after that request; null with `expiresAt`. */
+  ttl: '5m' | '1h' | null
+  /** The session whose conversation the value belongs to: a fork's restore becomes the fork's. */
+  sessionId: string
+}
+
 declare module 'claude-code' {
   interface PluginState {
-    'session-state': { reading: Reading | null }
+    'session-state': { reading: Reading | null; cache: Cache | null }
   }
 }

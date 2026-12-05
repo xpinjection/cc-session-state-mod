@@ -2,7 +2,7 @@ import type { On } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 
 import { drawPill } from './band'
-import { BAND, elementsOf, kept, reading } from './testkit'
+import { BAND, elementsOf, kept, quiet, reading } from './testkit'
 
 const SURFACES = ['terminal', 'desktop'] as const
 
@@ -23,6 +23,7 @@ test('the terminal shows nothing of the mod, even with a pill to show', async ($
 })
 
 test('with no pill to show, no surface shows anything of the mod', async ($, on) => {
+  quiet(on)
   on('ui.render', { component: 'AbovePrompt' }, ($, e) => {
     const { Text } = $.ui.resolve(e)
     return <Text>engine</Text>
@@ -134,6 +135,7 @@ test(
 )
 
 test('a pill with no card lines draws without a card', async ($, on) => {
+  quiet(on)
   // Stands for a block whose pill has no hover card: drawn where the band is.
   on('ui.render', { component: 'AbovePrompt' }, ($, e) => {
     const ui = $.ui.resolve({ ...e, surface: 'desktop' })
