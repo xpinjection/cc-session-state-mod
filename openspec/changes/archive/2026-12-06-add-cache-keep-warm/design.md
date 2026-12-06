@@ -134,7 +134,7 @@ Who writes it:
 - `command.run` on `model`: once the command has run, warming `on` becomes `stopped: model` when `$.session.model()` is no longer the kept value's model. Rule 4 still checks at each ping, for a switch that did not come through `/model`.
 - `session.measure` on `promptCache`: once the event has passed on, warming `on` becomes `stopped: lifetime` when Claude Code's live figures say `5m` (the event's may be from before the request). It also arms the ping timer again, since the expiry moved.
 - `turn.step`, main thread: after a response, a stop reason goes (the value becomes null), and so does a pending retry: the response renewed the cache, so the next ping is a new one with its own retries. The kept value's `replied` is set when the response ended its turn with a reply (The first turn). A fork raises no `turn.step` (Findings), so nothing keeps a ping out of the judgement.
-- `session.end`: cancels the ping timer too.
+- `session.end`: cancels the ping timer too, and no window of that session sets one or pings again, not even a ping in flight that would set the timer again (the security review after the commit).
 
 Each hook still resolves to what `next(e)` resolved to. A failure in the warming work is caught and leaves the value as it was: the check before the next ping applies the same rules, and the next drawing or measurement sets the timer again. The pill's drawing and the presses catch the same way.
 
@@ -170,7 +170,7 @@ Claude Code moves `promptCache.expiresAt` as soon as a fork that read the conver
 - While `stopped`: dimmed `Warming stopped: <reason>`, where the reasons read `the cache was already gone`, `the ping failed (529) after 3 retries` (`the ping failed (403)`, `the ping failed` with no status), `the cache lasts 5 minutes now`, `compacted`, `model changed`, `the cache expired before the next ping`, and `nothing to fork until the turn ends`. With the reason line, the button line shows when its own conditions hold.
 - Order in the card: the state lines, the warming lines, `As the last response left it`, then the miss lines.
 - The pill's mark: `warming`, medium weight, dimmed, after the text and before `missed`.
-- Presses are guarded: a rejected write or call changes nothing, and the card shows what the value says.
+- Presses are guarded: a rejected write or call changes nothing, and the card shows what the value says. A stop is the exception: one whose write fails still stops that window's pings, while the card shows the window and `stop` can be pressed again. Right before each fork the ping reads the window again, so a stop, a compaction or a model switch that landed after its check sends nothing.
 - The band's hover card gives a line with a button the surface's smallest spacing above and below (`marginY: 'xs'`) and holds the button at the line's right edge: the desktop draws its native button taller than a line of text, and in the walk-through it overlapped the line above. The subagents card's `open` buttons share the fix.
 
 ## Risks / Trade-offs

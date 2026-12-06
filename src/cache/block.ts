@@ -8,7 +8,7 @@ import type { EngineInterface, ModelUsage, On, SessionPromptCache, Timer } from 
 import type { Cache, CacheMiss } from '../../types'
 import { keptCauses, unitedCauses } from './causes'
 import { currentCache, keepCache, restoredCache } from './kept'
-import { afterResponse, armPingQuietly, cancelPing, currentWarming, stopWarming } from './warm'
+import { afterResponse, armPingQuietly, currentWarming, endWarming, stopWarming } from './warm'
 
 export { asCache, currentCache, restoredCache } from './kept'
 
@@ -198,10 +198,12 @@ export function registerCacheBlock(on: On) {
     return result
   })
 
+  // The session's end: no timer runs on, and no ping of its warming goes out
+  // after it, even one in flight that would set the timer again.
   on('session.end', async ($, e, next) => {
     timer?.cancel()
     timer = undefined
-    cancelPing()
+    endWarming(e.sessionId)
     return next(e)
   })
 

@@ -237,10 +237,27 @@ let isPinging = false
 /** The expiry the last answered ping was sent for, and its window (WarmCheck). */
 let pingedFor: PingedFor | null = null
 
+/** The window the person stopped, by `armedAt`: it sends no ping even when the stop could not be written. */
+let stoppedWindow: number | null = null
+
+/** The session whose end this module copy heard: none of its windows sets a timer or pings again. */
+let endedSession: string | null = null
+
+/** Whether `warming` may still ping: not a window the person stopped, nor one of a session that ended. */
+function isLive(warming: WarmingOn): boolean {
+  return warming.armedAt !== stoppedWindow && warming.sessionId !== endedSession
+}
+
 /** Cancels the ping timer. */
 export function cancelPing() {
   pingTimer?.cancel()
   pingTimer = undefined
+}
+
+/** At the session's end: the timer goes, and no window of that session sets one or pings again. */
+export function endWarming(sessionId: string) {
+  endedSession = sessionId
+  cancelPing()
 }
 
 /** Reads what a check before a ping needs. */
@@ -258,12 +275,12 @@ async function checkOf($: EngineInterface, warming: WarmingOn): Promise<WarmChec
 /**
  * Sets the ping timer for the next check: at the next ping's time, or at once
  * when warming should ping, end or stop now. It writes nothing, so a drawing
- * may call it; the timer's own check does the rest. With warming not on, no
- * timer runs.
+ * may call it; the timer's own check does the rest. With warming not on, or
+ * stopped or ended in this process (isLive), no timer runs.
  */
 export async function armPing($: EngineInterface) {
   const warming = await currentWarming($)
-  if (warming?.state !== 'on') {
+  if (warming?.state !== 'on' || !isLive(warming)) {
     cancelPing()
     return
   }
@@ -287,7 +304,7 @@ async function checkWarming($: EngineInterface) {
   pingTimer = undefined
   if (isPinging) return
   const warming = await currentWarming($)
-  if (warming?.state !== 'on') return
+  if (warming?.state !== 'on' || !isLive(warming)) return
   const check = await checkOf($, warming)
   const step = warmStep(check)
   if (step.kind === 'wait') return armPing($)
@@ -307,12 +324,17 @@ async function replaceWarming($: EngineInterface, expected: WarmingOn, value: Wa
  * for. A stop, a new press or a new session meanwhile drops the result. The
  * write redraws the pill, which no measurement does after a fork. The flag is
  * checked and set before anything is awaited, so two checks that overlap send
- * one ping.
+ * one ping. Right before the fork the window is read again, so a stop, a
+ * compaction, a model switch or the session's end since the check sends
+ * nothing.
  */
 async function ping($: EngineInterface, warming: WarmingOn) {
   if (isPinging) return
   isPinging = true
   try {
+    const current = await currentWarming($)
+    const isSame = current?.state === 'on' && current.armedAt === warming.armedAt && isLive(current)
+    if (!isSame) return
     const sentFor = (await $.session.usage()).promptCache?.expiresAt
     let result: ModelForkResult | null = null
     try {
@@ -344,16 +366,23 @@ export async function pressKeepWarm($: EngineInterface) {
     return
   }
   pingedFor = null
+  stoppedWindow = null
   await armPingQuietly($)
 }
 
-/** A press on `stop`: no further ping goes out. A write that fails changes nothing. */
+/**
+ * A press on `stop`: no further ping of this window goes out, even when the
+ * write fails; the card then still shows the window, and `stop` can be pressed
+ * again.
+ */
 export async function pressStop($: EngineInterface) {
   cancelPing()
   try {
+    const held = await currentWarming($)
+    if (held?.state === 'on') stoppedWindow = held.armedAt
     await holdWarming($, null)
   } catch {
-    await armPingQuietly($)
+    // The window's pings stay stopped (isLive); the card shows what the value says.
   }
 }
 

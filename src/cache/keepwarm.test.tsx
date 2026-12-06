@@ -519,3 +519,84 @@ test('a check whose stop cannot be written leaves the band drawn, and the next d
   expect((await cacheShown($))?.card.at(-1)).toBe('Warming stopped: the cache lasts 5 minutes now')
   expect(fork.calls).toEqual([])
 })
+
+// ---- Stop and the session's end hold against further pings
+
+const END = { reason: 'prompt_input_exit', sessionId: 'session-1', resume: { id: 'session-1' } } as const
+
+test('a ping in flight at the session\'s end sets no timer after it, and a drawing sets none', async ($, on) => {
+  const { clock, fork } = session(on)
+  await press($, 'warm')
+  fork.isHeld = true
+  await clock.set(at(15, 20))
+  expect(fork.calls).toHaveLength(1)
+  await $.session.end(END)
+  fork.release()
+  await clock.settle()
+  await draw($)
+  await clock.set(at(17, 0))
+  expect(fork.calls).toHaveLength(1)
+})
+
+test('a stop whose write is refused still stops the window\'s pings', async ($, on) => {
+  let isWriteRefused = false
+  on('state.set', { plugin: 'session-state', key: 'warming' }, (_, e, next) => (isWriteRefused ? { deny: 'not now' } : next(e)))
+  const { world, clock, fork } = session(on)
+  await press($, 'warm')
+  isWriteRefused = true
+  await press($, 'warm-stop')
+  // The card shows what the value says, so stop can be pressed again; no ping goes out meanwhile.
+  expect(await cacheShown($)).toMatchObject({ warming: true })
+  await draw($)
+  await clock.set(at(17, 0))
+  expect(fork.calls).toEqual([])
+  // A new press after a stop that landed warms again, once a reply renewed the cache.
+  isWriteRefused = false
+  await press($, 'warm-stop')
+  world.promptCache = promptCache({ expiresAt: at(17, 55) })
+  await press($, 'warm')
+  await clock.set(at(17, 45))
+  expect(fork.calls).toHaveLength(1)
+})
+
+test('a ping already checked when stop lands sends nothing', async ($, on) => {
+  // The timer's check reads the kept value late, so the person's stop lands while it runs.
+  let isSlow = false
+  on('state.get', { plugin: 'session-state', key: 'cache' }, async (_, e, next) => {
+    const held = await next(e)
+    if (isSlow) {
+      isSlow = false
+      await clock.sleep(SEC)
+    }
+    if (held.value?.version !== 0) return held
+    return { value: { value: cache({ model: OPUS }), version: 1 } }
+  })
+  const { clock, fork } = session(on, null)
+  await press($, 'warm')
+  isSlow = true
+  await clock.set(at(15, 20))
+  await press($, 'warm-stop')
+  await clock.advance(SEC)
+  expect(fork.calls).toEqual([])
+  expect(await warmLines($)).toEqual(["Keep it warm while you're away"])
+})
+
+test('a ping already checked when a compaction stops warming sends nothing', async ($, on) => {
+  let isSlow = false
+  on('state.get', { plugin: 'session-state', key: 'cache' }, async (_, e, next) => {
+    const held = await next(e)
+    if (isSlow) {
+      isSlow = false
+      await clock.sleep(SEC)
+    }
+    if (held.value?.version !== 0) return held
+    return { value: { value: cache({ model: OPUS }), version: 1 } }
+  })
+  const { clock, fork } = session(on, null)
+  await press($, 'warm')
+  isSlow = true
+  await clock.set(at(15, 20))
+  await $.session.compact({ trigger: 'manual', messages: [SUMMARY] })
+  await clock.advance(SEC)
+  expect(fork.calls).toEqual([])
+})
