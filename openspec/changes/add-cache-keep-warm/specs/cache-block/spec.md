@@ -14,7 +14,7 @@ While the pill shows the time left or the warning near expiry of a 1-hour cache,
 - **THEN** the card ends its state lines with `Keep it warm while you're away` and a `keep warm 8h` button
 
 #### Scenario: During a turn
-- **WHEN** a main-thread turn is running and Claude Code has reported the 1-hour cache its requests wrote
+- **WHEN** a main-thread turn is running, an earlier turn of the conversation ended with a reply, and Claude Code has reported the 1-hour cache this turn's requests wrote
 - **THEN** the card offers the `keep warm 8h` button
 
 #### Scenario: 5-minute cache
@@ -29,6 +29,21 @@ While the pill shows the time left or the warning near expiry of a 1-hour cache,
 - **WHEN** the app restarted and the pill shows the cache as the last response left it
 - **THEN** the card offers no `keep warm 8h` button until Claude Code reports the cache with the next response
 
+### Requirement: Keep-warm button after the first reply
+The card SHALL offer no `keep warm 8h` button until a turn of the conversation has ended with a reply, a response that called no tool.
+
+#### Scenario: First turn still running
+- **WHEN** a new session's first turn waits on a permission prompt after its first response
+- **THEN** the card offers no `keep warm 8h` button
+
+#### Scenario: First turn ended
+- **WHEN** a new session's first turn has ended with a reply, and the pill shows a warm 1-hour cache
+- **THEN** the card offers the `keep warm 8h` button
+
+#### Scenario: Resumed conversation
+- **WHEN** a conversation whose earlier turns ended with replies is resumed, and Claude Code reports its 1-hour cache with the first response
+- **THEN** the card offers the `keep warm 8h` button, during that turn as well
+
 ### Requirement: Eight-hour window
 A press on `keep warm 8h` SHALL keep the cache warm until 8 hours after the press. A message the person sends meanwhile SHALL NOT move that end.
 
@@ -41,7 +56,7 @@ A press on `keep warm 8h` SHALL keep the cache warm until 8 hours after the pres
 - **THEN** the cache is still kept warm until 22:40
 
 ### Requirement: Pings near expiry
-While the cache is kept warm, once 10 minutes or less are left on it, the block SHALL send one ping that reads the conversation from the cache and so renews it, and the pill SHALL show the renewed time left as soon as the ping is answered. No ping SHALL go out while more than 10 minutes are left. A ping SHALL add nothing to the conversation and use no tools.
+While the cache is kept warm, once 10 minutes or less are left on it, the block SHALL send one ping that reads the conversation from the cache and so renews it, and the pill SHALL show the renewed time left as soon as the ping is answered. No ping SHALL go out while more than 10 minutes are left. When a ping falls due, the block SHALL read the cache's expiry again, and SHALL send nothing if a request renewed the cache meanwhile. A ping SHALL add nothing to the conversation and use no tools.
 
 #### Scenario: Ping at the threshold
 - **WHEN** the cache is kept warm until 22:40, nothing is sent, and the 1-hour cache expires at 15:30
@@ -54,6 +69,10 @@ While the cache is kept warm, once 10 minutes or less are left on it, the block 
 #### Scenario: A message renews the cache
 - **WHEN** the cache is kept warm, a ping was due at 15:20, and a response at 15:05 renews the cache until 16:05
 - **THEN** no ping goes out at 15:20, and the next one is due at 15:55
+
+#### Scenario: Renewed just before the ping
+- **WHEN** a ping is due at 15:20, and a main-thread request at 15:19 renews the cache until 16:19
+- **THEN** no ping goes out at 15:20, and the next one is due at 16:09
 
 #### Scenario: A long turn
 - **WHEN** the cache is kept warm and a main-thread turn keeps sending requests for an hour
