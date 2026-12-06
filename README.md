@@ -61,6 +61,18 @@ The pill counts tokens only. It shows no dollars: Claude Code gives mods no pric
 
 It follows the main conversation only: subagents change nothing. It appears with the first response of a session and stays hidden with prompt caching off. A request counts as a miss when it read from the cache less than three quarters of what the previous main request had cached; the first request of a conversation, and the first after a compaction, never do. The pill counts down by itself, and the model warning shows as soon as `/model` runs, which the app's model picker does. After an app restart, a resume, a rewind or a branch, Claude Code reports the cache only with the next response. Until then, after a restart or a resume, the pill shows the cache as the last response left it (its card says so): the time left, or expired once that has passed. After a rewind or a branch it shows only a kept `missed` mark, or nothing, since the time kept at that point is only a lower bound. A rewind or a branch usually keeps the cache; when its first request writes the conversation again, that shows as a miss with the cause unknown.
 
+### Keep it warm while you're away
+
+A 1-hour cache lapses while you are away: between turns, or during a turn that stopped to wait for your answer or a permission. The cache card offers `keep warm 8h` (`Keep it warm while you're away`) while it shows the time left or the warning near expiry of a 1-hour cache, during a turn as well as between turns, once a turn of the conversation has ended with a reply. It is not offered for a 5-minute cache, after a compaction or a model switch, once the cache expired, or while the pill shows the cache as the last response left it.
+
+A press keeps the cache warm for 8 hours from the press. Whenever 10 minutes are left on the cache, the moment the pill turns amber, the mod sends one ping: a request through Claude Code's own client that repeats the main conversation's last request with one short question after it, asking for a one-word answer with no tools. It reads the conversation from the cache and so renews it; nothing reaches the conversation, and the model's next request does not include it. A message you send renews the cache itself, so the next ping follows it; the window's end does not move. While warming, the pill adds a dim `warming` mark, and the card gives the window's end and the next ping, with a `stop` button, and how many pings went out and what they read (`3 pings read 2.2M`).
+
+Each ping is a model request, billed as a read of the cached conversation plus a few tokens of its own, and it counts toward your plan's limits: an 8-hour window sends at most 10. A ping during a turn renews all but the last tool result, which the next request writes again.
+
+Warming ends at the window's end, when the next ping would fall after it, when you press `stop`, and with the Claude Code process: an app restart, a resume, a rewind, a branch, a `/clear` or a quit; a reload of the mod keeps it. It stops, with the reason in the card until the next press or response, when a ping finds the cache already gone (it read nothing, or wrote a tenth or more of what it read), when a ping refused by a busy API still fails after retries 1, 2 and 4 minutes later, when the cache's lifetime is no longer 1 hour, after a compaction or a model switch, when the cache expired before a ping could go out (a computer asleep), or when Claude Code has nothing to fork. In a new session whose first turn was a single request, nothing reads what that request cached, so the first ping finds the cache already gone.
+
+The idea comes from the [cache-tax](https://github.com/karanb192/cache-tax) mod (MIT), which warms the cache the same way from a `/keepwarm` command.
+
 ## The subagents pill
 
 Last in the band, right after the last other pill shown. It shows the subagents the main conversation started: a robot, how many, and how many are still active, such as `7 · 2 active`, or `7` once all have ended. It is hidden until the conversation's first subagent.
@@ -87,15 +99,17 @@ The robot follows the agents pill of the token-weather-usage mod in [augiefra/cl
 The mod keeps two small values with the conversation itself:
 
 - the context block's latest reading: the size, the window, the share, the change, whether it is out of date, and the session whose conversation it belongs to;
-- the cache block's: what the last main request read from and wrote to the cache, when that cache expires and its lifetime as Claude Code reported them, the model it was sent with, the current turn's miss (its causes and the tokens written again), whether a compaction came since, and the session it belongs to. The pill draws from Claude Code's own cache figures whenever it reports them; the kept expiry and lifetime only stand in after a restart or a resume, until the next response.
+- the cache block's: what the last main request read from and wrote to the cache, when that cache expires and its lifetime as Claude Code reported them, the model it was sent with, the current turn's miss (its causes and the tokens written again), whether a compaction came since, whether a turn has ended with a reply (the keep-warm button waits for one), and the session it belongs to. The pill draws from Claude Code's own cache figures whenever it reports them; the kept expiry and lifetime only stand in after a restart or a resume, until the next response.
 
 Claude Code stores each value in the session's transcript as a notice with no text, at most once per turn. The model never reads them, so they add nothing to the context the mod measures, and you do not see them in the conversation. That is how a rewind, a branch, a reload or a restart brings back the right reading and the right `missed` mark.
 
 Besides those, the mod keeps two small values in its own store, a JSON file of the plugin's under Claude Code's configuration folder (`~/.claude/plugins/store/`): the latest 5-hour and 7-day limit readings, each its share used, its reset time and when it was taken. Every session of the mod on the computer reads and writes them, which is how they share the readings; nothing from the conversation goes there, and the model never reads it.
 
+A keep-warm window, with its pings' count and what they read, is kept only for the running session, so a restart, a resume, a rewind or a branch never brings an old one back.
+
 For the subagents pill the mod reads the main conversation's transcript through Claude Code. What it read, with what Claude Code listed of the ended agents, is kept only for the running session: never with the conversation, in the store or anywhere else, and the model never reads it.
 
-The mod keeps nothing else: no other files, no settings, and it makes no network requests. The transcript and the store's file can be read and edited by anyone with access to them, so the mod checks every value that comes back before using it.
+The mod keeps nothing else: no other files, no settings. Its only requests are the keep-warm pings a press on `keep warm 8h` starts, sent through Claude Code's own client and credentials; it makes no other network request. The transcript and the store's file can be read and edited by anyone with access to them, so the mod checks every value that comes back before using it.
 
 ## Run it in the desktop app
 

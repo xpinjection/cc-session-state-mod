@@ -2,9 +2,10 @@ import { expect, test } from 'claude-code/testing'
 
 import type { PromptCacheMissCause, SessionPromptCache } from 'claude-code'
 
-import type { Cache } from '../../types'
+import type { Cache, Warming } from '../../types'
 import { cache, promptCache } from '../testkit'
 import { cacheView, nextChange, type CacheInput } from './view'
+import { armed, stoppedBy, type WarmingOn } from './warm'
 
 const MIN = 60_000
 const SEC = 1_000
@@ -112,12 +113,17 @@ test('before the figures come, a kept miss shows alone', () => {
 
 // ---- 3.2 The hover card
 
-const cardOf = (v: ReturnType<typeof view>) => v?.card.map(line => (line.isDim ? `  ${line.text}` : line.text))
+/** The card's lines, a dim one indented, a button's label after its line in brackets. */
+const cardOf = (v: ReturnType<typeof view>) =>
+  v?.card.map(line => `${line.isDim ? '  ' : ''}${line.text}${line.button === undefined ? '' : ` [${line.button.label}]`}`)
+
+const KEEP_WARM = "Keep it warm while you're away [keep warm 8h]"
 
 test('a warm cache gives its expiry time and lifetime', () => {
   expect(cardOf(view(47 * MIN))).toEqual([
     'Cache warm until 14:52 · 1-hour lifetime',
     '  If it lapses, the next message writes 741k again',
+    KEEP_WARM,
   ])
   expect(cardOf(view(3 * MIN, { ttl: '5m', recacheTokens: 52_000 }))).toEqual([
     'Cache warm until 14:52 · 5-minute lifetime',
@@ -129,6 +135,7 @@ test('near expiry, expired and compacted cards', () => {
   expect(cardOf(view(4 * MIN))).toEqual([
     'Cache expires at 14:52',
     '  Send before then, or the next message writes 741k again',
+    KEEP_WARM,
   ])
   expect(cardOf(view(-3 * MIN, { isWarm: false }))).toEqual([
     'Cache expired at 14:52',
@@ -202,7 +209,11 @@ test("Claude Code's figures, once reported, win over the kept ones", () => {
   const kept = cache({ expiresAt: AT_1452 - 50 * MIN, ttl: '1h' })
   const v = cacheView({ figures: promptCache({ expiresAt: AT_1452 }), now: AT_1452 - 40 * MIN, model: OPUS, kept })
   expect(v).toMatchObject({ state: 'warm', text: '40 min' })
-  expect(v?.card).toHaveLength(2)
+  expect(cardOf(v)).toEqual([
+    'Cache warm until 14:52 · 1-hour lifetime',
+    '  If it lapses, the next message writes 741k again',
+    KEEP_WARM,
+  ])
 })
 
 // ---- 5.2 When the text next changes
@@ -224,4 +235,139 @@ test('the next change is when the minutes shown drop, or the expiry under a minu
   expect(nextChange({ figures: undefined, now: 0, model: OPUS, kept: cache({ miss: { turnId: 't', causes: [], written: 1 } }) })).toBeNull()
   // From a kept expiry, after a restart.
   expect(nextChange({ figures: undefined, now: AT_1452 - (5 * MIN + 30 * SEC), model: OPUS, kept: cache({ expiresAt: AT_1452, ttl: '1h' }) })).toBe(30 * SEC + 1)
+})
+
+// ---- 4.1 Keeping the cache warm
+
+/** A time today in the local time zone. */
+const at = (hour: number, minute: number) => new Date(2026, 11, 5, hour, minute).getTime()
+
+/** A window armed by a press at 14:40, until 22:40. */
+const pressed = (fields: Partial<WarmingOn> = {}): WarmingOn => ({ ...armed(at(14, 40), 'session-1'), ...fields })
+
+/** The view at `now` of a 1-hour cache expiring at 15:30, with `warming`. */
+function warmView(now: number, warming: Warming | null, fields: Partial<SessionPromptCache> = {}, kept: Cache | null = cache()) {
+  return cacheView({ figures: promptCache({ expiresAt: at(15, 30), ...fields }), now, model: OPUS, kept, warming })
+}
+
+test('keep-warm button: a warm or near-expiry 1-hour cache offers it after its state lines', () => {
+  expect(cardOf(warmView(at(14, 40), null))).toEqual([
+    'Cache warm until 15:30 · 1-hour lifetime',
+    '  If it lapses, the next message writes 741k again',
+    KEEP_WARM,
+  ])
+  expect(cardOf(warmView(at(15, 26), null))?.at(-1)).toBe(KEEP_WARM)
+  const line = warmView(at(14, 40), null)?.card.at(-1)
+  expect(line?.button).toMatchObject({ key: 'warm', label: 'keep warm 8h' })
+  expect(line?.isDim).toBeUndefined()
+})
+
+test('keep-warm button: none for a 5-minute cache', () => {
+  expect(cardOf(view(3 * MIN, { ttl: '5m' }))).toEqual([
+    'Cache warm until 14:52 · 5-minute lifetime',
+    '  If it lapses, the next message writes 741k again',
+  ])
+})
+
+test('keep-warm button: none when the cache cannot be kept warm', () => {
+  const offers = (v: ReturnType<typeof view>) => v?.card.some(line => line.button?.key === 'warm')
+  expect(offers(view(12 * MIN, { recacheTokens: undefined }))).toBe(false)
+  expect(offers(view(12 * MIN, {}, cache({ compacted: true })))).toBe(false)
+  expect(offers(view(-MIN, { isWarm: false }))).toBe(false)
+  expect(offers(view(30 * MIN, {}, cache({ model: OPUS }), SONNET))).toBe(false)
+  const miss = { turnId: 'turn-9', causes: ['tools_changed' as const], written: 741_000 }
+  expect(offers(cacheView({ figures: undefined, now: 0, model: OPUS, kept: cache({ miss }) }))).toBe(false)
+  // Nothing kept: no reply known.
+  expect(offers(view(30 * MIN, {}, null))).toBe(false)
+})
+
+test('keep-warm button: none while the pill draws the cache as the last response left it', () => {
+  const kept = cache({ expiresAt: AT_1452, ttl: '1h' })
+  const v = cacheView({ figures: undefined, now: AT_1452 - 30 * MIN, model: OPUS, kept })
+  expect(cardOf(v)).toEqual([
+    'Cache warm until 14:52 · 1-hour lifetime',
+    '  If it lapses, the next message writes 741k again',
+    '  As the last response left it',
+  ])
+})
+
+test('keep-warm button after the first reply: none until a turn ended with a reply', () => {
+  expect(cardOf(warmView(at(14, 40), null, {}, cache({ replied: false })))).toEqual([
+    'Cache warm until 15:30 · 1-hour lifetime',
+    '  If it lapses, the next message writes 741k again',
+  ])
+  // A resumed conversation's kept value says it replied: the button shows during its first turn too.
+  expect(cardOf(warmView(at(14, 40), null, {}, cache({ replied: true })))?.at(-1)).toBe(KEEP_WARM)
+})
+
+test('warming in the pill and card: before the first ping', () => {
+  const v = warmView(at(14, 40), pressed())
+  expect(v).toMatchObject({ state: 'warm', text: '50 min', isWarming: true, isMissed: false })
+  expect(cardOf(v)).toEqual([
+    'Cache warm until 15:30 · 1-hour lifetime',
+    '  If it lapses, the next message writes 741k again',
+    'Warming until 22:40 · next ping at 15:20 [stop]',
+    '  No ping yet',
+  ])
+  expect(v?.card[2]?.button).toMatchObject({ key: 'warm-stop', label: 'stop' })
+})
+
+test('warming in the pill and card: the pings answered and what they read', () => {
+  expect(cardOf(warmView(at(15, 21), pressed({ pings: 3, read: 3 * 741_000 }), { expiresAt: at(16, 20) }))?.slice(-2)).toEqual([
+    'Warming until 22:40 · next ping at 16:10 [stop]',
+    '  3 pings read 2.2M',
+  ])
+  expect(cardOf(warmView(at(15, 21), pressed({ pings: 1, read: 741_000 }), { expiresAt: at(16, 20) }))?.at(-1)).toBe(
+    '  1 ping read 741k',
+  )
+})
+
+test('warming in the pill and card: a retry pending', () => {
+  const v = warmView(at(15, 20), pressed({ retries: 1, retryAt: at(15, 21) }))
+  expect(cardOf(v)?.at(-2)).toBe('Warming until 22:40 · next ping at 15:21 [stop]')
+})
+
+test('warming in the pill and card: the mark beside the miss mark', () => {
+  const miss = { turnId: 'turn-1', causes: ['tools_changed' as const], written: 741_000 }
+  expect(warmView(at(14, 40), pressed(), {}, cache({ miss }))).toMatchObject({ text: '50 min', isWarming: true, isMissed: true })
+  expect(warmView(at(14, 40), null)?.isWarming).toBe(false)
+  expect(warmView(at(14, 40), stoppedBy(pressed(), 'gone'))?.isWarming).toBe(false)
+})
+
+test('warming stopped: the reason, dimmed, after the button line when it shows', () => {
+  expect(cardOf(warmView(at(15, 20), stoppedBy(pressed(), 'gone')))?.slice(-2)).toEqual([
+    KEEP_WARM,
+    '  Warming stopped: the cache was already gone',
+  ])
+  const reason = (stop: Warming) => cardOf(warmView(at(15, 20), stop))?.at(-1)
+  expect(reason(stoppedBy(pressed({ retries: 3 }), 'failed', 529))).toBe('  Warming stopped: the ping failed (529) after 3 retries')
+  expect(reason(stoppedBy(pressed({ retries: 1 }), 'failed', 503))).toBe('  Warming stopped: the ping failed (503) after 1 retry')
+  expect(reason(stoppedBy(pressed(), 'failed', 403))).toBe('  Warming stopped: the ping failed (403)')
+  expect(reason(stoppedBy(pressed(), 'failed'))).toBe('  Warming stopped: the ping failed')
+  expect(reason(stoppedBy(pressed(), 'expired'))).toBe('  Warming stopped: the cache expired before the next ping')
+  expect(reason(stoppedBy(pressed(), 'nothing-to-fork'))).toBe('  Warming stopped: nothing to fork until the turn ends')
+  expect(reason(stoppedBy(pressed(), 'model'))).toBe('  Warming stopped: model changed')
+  // A 5-minute cache offers no button: the reason follows the state lines.
+  expect(cardOf(warmView(at(15, 27), stoppedBy(pressed(), 'lifetime'), { ttl: '5m', expiresAt: at(15, 30) }))).toEqual([
+    'Cache warm until 15:30 · 5-minute lifetime',
+    '  If it lapses, the next message writes 741k again',
+    '  Warming stopped: the cache lasts 5 minutes now',
+  ])
+})
+
+test('warming stopped by a compaction: the compacted card\'s three lines', () => {
+  expect(cardOf(warmView(at(15, 0), stoppedBy(pressed(), 'compacted'), { recacheTokens: undefined }))).toEqual([
+    'Compacted',
+    '  The next message writes a new, smaller cache',
+    '  Warming stopped: compacted',
+  ])
+})
+
+test('the card\'s buttons call what the pill hands in', async () => {
+  const pressed_: string[] = []
+  const actions = { keepWarm: () => void pressed_.push('keep warm'), stop: () => void pressed_.push('stop') }
+  const input = { figures: promptCache({ expiresAt: at(15, 30) }), now: at(14, 40), model: OPUS, kept: cache() }
+  await cacheView({ ...input, warming: null }, actions)?.card.find(line => line.button)?.button?.onPress()
+  await cacheView({ ...input, warming: pressed() }, actions)?.card.find(line => line.button)?.button?.onPress()
+  expect(pressed_).toEqual(['keep warm', 'stop'])
 })

@@ -3,12 +3,13 @@
 // is tested without the engine.
 import type { SessionPromptCache } from 'claude-code'
 
-import type { Cache } from '../../types'
+import type { Cache, Warming, WarmingStop } from '../../types'
 import type { CardLine } from '../band'
 import { short } from '../context/format'
 import { causeWords } from './causes'
 import { clockTime, minutesLeft, minutesShown } from './format'
 import type { Tone } from './hourglass'
+import { nextPingAt, type WarmingOn } from './warm'
 
 /** The pill's states, in the order the first that applies wins. */
 export type CacheState =
@@ -29,7 +30,17 @@ export type CacheInput = {
   model: string
   /** The block's kept value for this conversation; null when none. */
   kept: Cache | null
+  /** This session's keep-warm window; null or absent when none. */
+  warming?: Warming | null
 }
+
+/** What the card's two keep-warm buttons do: the pill hands them in. */
+export type WarmActions = {
+  keepWarm: () => Promise<unknown> | void
+  stop: () => Promise<unknown> | void
+}
+
+const NO_ACTIONS: WarmActions = { keepWarm: () => undefined, stop: () => undefined }
 
 /** What the pill shows. */
 export type CacheView = {
@@ -40,6 +51,8 @@ export type CacheView = {
   text: string | null
   /** Whether the amber `missed` mark shows beside the text. */
   isMissed: boolean
+  /** Whether the dim `warming` mark shows beside the text, before `missed`. */
+  isWarming: boolean
   /** The hover card's lines. */
   card: CardLine[]
 }
@@ -96,8 +109,8 @@ export function cacheState(input: CacheInput): CacheState | null {
   return 'warm'
 }
 
-/** What the pill shows, or null when it is hidden. */
-export function cacheView(input: CacheInput): CacheView | null {
+/** What the pill shows, or null when it is hidden; `actions` are the keep-warm buttons' presses. */
+export function cacheView(input: CacheInput, actions: WarmActions = NO_ACTIONS): CacheView | null {
   const state = cacheState(input)
   if (state === null) return null
   const { now, model, kept } = input
@@ -105,7 +118,8 @@ export function cacheView(input: CacheInput): CacheView | null {
   const parts = describe(state, drawn?.figures, now, model, kept)
 
   const miss = kept?.miss ?? null
-  const card = [...parts.card]
+  const warming = input.warming ?? null
+  const card = [...parts.card, ...warmingLines(state, drawn, kept, warming, actions)]
   if (drawn?.isKept === true && state !== 'compacted') {
     card.push({ text: 'As the last response left it', isDim: true })
   }
@@ -113,7 +127,80 @@ export function cacheView(input: CacheInput): CacheView | null {
     card.push({ text: `This turn missed the cache: ${causeWords(miss.causes)}` })
     card.push({ text: `It wrote ${short(miss.written)} again`, isDim: true })
   }
-  return { state, tone: parts.tone, text: parts.text, isMissed: miss !== null, card }
+  return { state, tone: parts.tone, text: parts.text, isMissed: miss !== null, isWarming: warming?.state === 'on', card }
+}
+
+/**
+ * Whether the card offers `keep warm 8h`: for a 1-hour cache Claude Code
+ * reports in the running process, warm or near expiry, once a turn of the
+ * conversation ended with a reply.
+ */
+export function canKeepWarm(
+  state: CacheState,
+  drawn: { figures: SessionPromptCache; isKept: boolean } | null,
+  kept: Cache | null,
+): boolean {
+  return (
+    (state === 'warm' || state === 'near-expiry') &&
+    drawn !== null &&
+    !drawn.isKept &&
+    drawn.figures.ttl === '1h' &&
+    kept?.replied === true
+  )
+}
+
+const STOP_WORDS: Readonly<Record<Exclude<WarmingStop, 'failed'>, string>> = {
+  gone: 'the cache was already gone',
+  lifetime: 'the cache lasts 5 minutes now',
+  compacted: 'compacted',
+  model: 'model changed',
+  expired: 'the cache expired before the next ping',
+  'nothing-to-fork': 'nothing to fork until the turn ends',
+}
+
+/** Why warming stopped, as the card says it after `Warming stopped: `. */
+export function stopWords(stopped: Extract<Warming, { state: 'stopped' }>): string {
+  if (stopped.reason !== 'failed') return STOP_WORDS[stopped.reason]
+  const status = stopped.status === null ? '' : ` (${stopped.status})`
+  const retries = stopped.retries === 0 ? '' : ` after ${stopped.retries} ${stopped.retries === 1 ? 'retry' : 'retries'}`
+  return `the ping failed${status}${retries}`
+}
+
+/** How many pings were answered and what they read: `No ping yet`, `1 ping read 741k`, `3 pings read 2.2M`. */
+function pingWords(warming: WarmingOn): string {
+  if (warming.pings === 0) return 'No ping yet'
+  return `${warming.pings} ${warming.pings === 1 ? 'ping' : 'pings'} read ${short(warming.read)}`
+}
+
+/**
+ * The card's keep-warm lines: while warming, its end and next ping with
+ * `stop`, then the pings; else the `keep warm 8h` line when it can be
+ * offered, then why warming stopped, dimmed.
+ */
+function warmingLines(
+  state: CacheState,
+  drawn: { figures: SessionPromptCache; isKept: boolean } | null,
+  kept: Cache | null,
+  warming: Warming | null,
+  actions: WarmActions,
+): CardLine[] {
+  if (warming?.state === 'on') {
+    const expiresAt = drawn?.figures.expiresAt
+    const next = expiresAt === undefined ? '' : ` · next ping at ${clockTime(nextPingAt(warming, expiresAt))}`
+    return [
+      { text: `Warming until ${clockTime(warming.until)}${next}`, button: { key: 'warm-stop', label: 'stop', onPress: actions.stop } },
+      { text: pingWords(warming), isDim: true },
+    ]
+  }
+  const lines: CardLine[] = []
+  if (canKeepWarm(state, drawn, kept)) {
+    lines.push({
+      text: "Keep it warm while you're away",
+      button: { key: 'warm', label: 'keep warm 8h', onPress: actions.keepWarm },
+    })
+  }
+  if (warming?.state === 'stopped') lines.push({ text: `Warming stopped: ${stopWords(warming)}`, isDim: true })
+  return lines
 }
 
 function describe(

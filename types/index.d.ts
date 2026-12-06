@@ -77,9 +77,61 @@ export type Cache = {
   expiresAt: number | null
   /** The cache's lifetime as Claude Code reported it after that request; null with `expiresAt`. */
   ttl: '5m' | '1h' | null
+  /**
+   * True once a main-thread response of the conversation ended its turn with
+   * a reply (no tool call): before that, a ping has no assistant message to
+   * read the conversation's cache up to, so the card offers no keep-warm
+   * button.
+   */
+  replied: boolean
   /** The session whose conversation the value belongs to: a fork's restore becomes the fork's. */
   sessionId: string
 }
+
+/** Why the cache block stopped keeping the cache warm before its window ended. */
+export type WarmingStop =
+  | 'gone'
+  | 'failed'
+  | 'lifetime'
+  | 'compacted'
+  | 'model'
+  | 'expired'
+  | 'nothing-to-fork'
+
+/**
+ * The cache block's keep-warm window, armed by a press on the cache pill's
+ * card, held as a session value without `lasts`: it is work of the running
+ * process, so a rewind, a branch, a resume or a restart never brings an old
+ * window back.
+ */
+export type Warming =
+  | {
+      state: 'on'
+      /** When the press armed it, in `$.clock.now()`'s milliseconds. */
+      armedAt: number
+      /** When the window ends: 8 hours after the press. */
+      until: number
+      /** How many pings were answered and read the cache. */
+      pings: number
+      /** The tokens those pings read from the cache, summed. */
+      read: number
+      /** How many retries of the current ping were sent or are due. */
+      retries: number
+      /** When a ping the API refused is sent again; null when none is due. */
+      retryAt: number | null
+      /** The session the window belongs to. */
+      sessionId: string
+    }
+  | {
+      state: 'stopped'
+      reason: WarmingStop
+      /** The HTTP status of a failed ping; null for none or another reason. */
+      status: number | null
+      /** How many retries of a failed ping were sent. */
+      retries: number
+      /** The session the window belonged to. */
+      sessionId: string
+    }
 
 /** A reading of one of the account's rate-limit windows, as a session took it. */
 export type LimitReading = {
@@ -160,6 +212,7 @@ declare module 'claude-code' {
     'session-state': {
       reading: Reading | null
       cache: Cache | null
+      warming: Warming | null
       fiveHour: FiveHourReading | null
       sevenDay: SevenDayReading | null
       subagents: Subagents | null

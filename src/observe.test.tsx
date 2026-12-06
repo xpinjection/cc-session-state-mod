@@ -11,8 +11,11 @@ import {
   SUMMARY,
   TURN,
   agents,
+  cache,
+  cacheEngine,
   engine,
   fiveHour,
+  forks,
   launchRow,
   listedAgent,
   measured,
@@ -20,6 +23,7 @@ import {
   notificationRow,
   promptCache,
   reading,
+  restoredKept,
   resultOf,
   sevenDay,
   slash,
@@ -27,6 +31,7 @@ import {
   store,
   subagent,
   subagents,
+  type CacheWorld,
   type World,
 } from './testkit'
 
@@ -465,4 +470,90 @@ test('the transcript the subagents block reads goes nowhere: not to the store, t
   expect(kept.length).toBeGreaterThan(0)
   expect(kept.every(lasts => lasts === undefined)).toBe(true)
   expect(rows.appended()).toEqual([])
+})
+
+// ---- Keeping the cache warm
+
+/** A session whose kept conversation has replied, with a 1-hour cache expiring in 50 minutes and the fork stand-in. */
+function warmable(on: On) {
+  const world: CacheWorld = { promptCache: promptCache({ expiresAt: 3_000_000 }), model: 'claude-opus-5-5', sessionId: 'session-1' }
+  cacheEngine(on, world)
+  const clock = mock.clock(on)
+  on('ui.invalidate', () => ({ value: undefined }))
+  restoredKept(on, cache())
+  const fork = forks(on, { world, clock })
+  const outside: string[] = []
+  for (const event of ['http.fetch', 'fs.read', 'fs.write', 'process.run'] as const) {
+    on(event, () => {
+      outside.push(event)
+      return { deny: 'not in this test' }
+    })
+  }
+  return { world, clock, fork, outside, rows: mock.session(on) }
+}
+
+test('a press on keep warm 8h sends nothing until a ping is due, and neither adds anything the model reads', async ($, on) => {
+  const { clock, fork, outside, rows } = warmable(on)
+
+  // Drawn again and not pressed: nothing happens beyond the drawing.
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.drawn()
+  await ui.drawn()
+  await clock.advance(39 * 60_000)
+  expect(fork.calls).toEqual([])
+
+  await ui.press({ key: 'warm' })
+  await ui.unmount()
+  expect(fork.calls).toEqual([])
+  expect(rows.appended()).toEqual([])
+
+  // Due 10 minutes before the expiry: one ping through Claude Code's own fork, and nothing else leaves the mod.
+  await clock.set(3_000_000 - 10 * 60_000)
+  expect(fork.calls).toHaveLength(1)
+  expect(outside).toEqual([])
+  expect(rows.appended()).toEqual([])
+})
+
+test('pings stop with stop: none goes out after it', async ($, on) => {
+  const { clock, fork } = warmable(on)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.drawn()
+  await ui.press({ key: 'warm' })
+  await clock.set(3_000_000 - 10 * 60_000)
+  expect(fork.calls).toHaveLength(1)
+  await ui.drawn()
+  await ui.press({ key: 'warm-stop' })
+  await ui.unmount()
+  await clock.advance(8 * 3_600_000)
+  expect(fork.calls).toHaveLength(1)
+})
+
+test("while warming, the cache block's hooks still resolve to what the engine beneath resolved", async ($, on) => {
+  const { world, clock } = warmable(on)
+  on('session.measure', (_, e) => ({ changed: [...e.changed] }))
+  on('session.compact', (_, e) => ({ messages: e.messages, tokensBefore: 60_000, tokensAfter: 9_000 }))
+  on('command.run', (_, e) => ({ text: `engine ran /${e.command}` }))
+  on('turn.step', async function* (_, e) {
+    return response(e)
+  })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.drawn()
+  await ui.press({ key: 'warm' })
+  await ui.unmount()
+
+  const measure: SessionMeasureInput = { context: { window: 1_000_000 }, rateLimits: [], promptCache: world.promptCache, changed: ['promptCache'] }
+  expect(await $.session.measure(measure)).toEqual({ changed: ['promptCache'] })
+  expect(await $.command.run(slash('model', 'claude-sonnet-5-5'))).toEqual({ text: 'engine ran /model' })
+  expect(await resultOf($.turn.step({ turnId: 'turn-2', index: 0, model: 'claude-opus-5-5', messageCount: 3 }))).toEqual(
+    response({ turnId: 'turn-2', index: 0 }),
+  )
+  expect(await $.session.compact({ trigger: 'manual', messages: [SUMMARY] })).toEqual({
+    messages: [SUMMARY],
+    tokensBefore: 60_000,
+    tokensAfter: 9_000,
+  })
+  expect(await $.session.end({ reason: 'prompt_input_exit', sessionId: 'session-1', resume: { id: 'session-1' } })).toEqual({
+    sessionId: 'session-1',
+  })
+  await clock.advance(60_000)
 })

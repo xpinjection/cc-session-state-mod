@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import type { On, PromptCacheMissCause } from 'claude-code'
 
-import type { CacheMiss } from '../../types'
+import type { Cache, CacheMiss } from '../../types'
 import {
   START,
   SUMMARY,
@@ -14,7 +14,7 @@ import {
   restoredKept,
   type CacheWorld,
 } from '../testkit'
-import { asCache, freshCauses, registerCacheBlock, restoredCache } from './block'
+import { afterRequest, asCache, freshCauses, registerCacheBlock, restoredCache, type Request } from './block'
 
 const OPUS = 'claude-opus-5-5'
 const SONNET = 'claude-sonnet-5-5'
@@ -52,6 +52,19 @@ function compactions(on: On) {
   )
 }
 
+/** A main-thread request that got a response, as the block judges it. */
+const request = (fields: Partial<Request> = {}): Request => ({
+  turnId: 'turn-1',
+  usage: { input_tokens: 2, output_tokens: 40, cache_read_input_tokens: 0, cache_creation_input_tokens: 76_000 },
+  model: OPUS,
+  isRewritten: false,
+  causesBefore: undefined,
+  after: undefined,
+  stopReason: 'end_turn',
+  sessionId: 'session-1',
+  ...fields,
+})
+
 /** A cause a later build of Claude Code may add. */
 const LATER_CAUSE = 'cosmic_rays' as PromptCacheMissCause
 
@@ -80,6 +93,8 @@ test('a malformed kept value counts as nothing kept', () => {
     { ...cache(), expiresAt: '14:52' },
     { ...cache(), ttl: '2h' },
     { ...cache(), ttl: 5 },
+    { ...cache(), replied: 'yes' },
+    { ...cache(), replied: null },
     { cached: 1, model: OPUS, miss: null, sessionId: 'session-1' },
     { ...cache(), sessionId: '' },
     { ...cache(), sessionId: 'x'.repeat(201) },
@@ -99,6 +114,37 @@ test('a malformed kept value counts as nothing kept', () => {
   // A value kept before the expiry and lifetime were added reads them as none.
   const { expiresAt: _e, ttl: _t, ...older } = cache({ miss: MISS })
   expect(asCache(older)).toEqual(cache({ miss: MISS }))
+  // One kept before `replied` was added reads it as true: its conversation had replies.
+  const { replied: _r, ...beforeReplied } = cache({ miss: MISS })
+  expect(asCache(beforeReplied)).toEqual(cache({ miss: MISS, replied: true }))
+  expect(asCache(cache({ replied: false }))).toEqual(cache({ replied: false }))
+})
+
+test('the kept value marks once a main-thread response ended its turn with a reply', async ($, on) => {
+  const now: CacheWorld = { promptCache: undefined, model: OPUS, sessionId: 'session-1' }
+  const send = setup($, on, now)
+  const values: unknown[] = []
+  on('state.set', { plugin: 'session-state', key: 'cache' }, (_, e, next) => {
+    values.push(e.value)
+    return next(e)
+  })
+  const replied = async () => (values.at(-1) as Cache | undefined)?.replied
+  await send({ turnId: 'turn-1' }, { read: 0, write: 76_000, stopReason: 'tool_use' })
+  expect(await replied()).toBe(false)
+  await send({ turnId: 'turn-1', index: 1 }, { read: 76_000, write: 900, stopReason: 'pause_turn' })
+  expect(await replied()).toBe(false)
+  await send({ turnId: 'turn-1', index: 2 }, { read: 76_900, write: 300 })
+  expect(await replied()).toBe(true)
+  // Later requests that call tools keep it.
+  await send({ turnId: 'turn-2' }, { read: 77_200, write: 300, stopReason: 'tool_use' })
+  expect(await replied()).toBe(true)
+  // Each reply's stop reason counts.
+  for (const stopReason of ['stop_sequence', 'max_tokens', 'refusal'] as const) {
+    expect(afterRequest(null, request({ stopReason })).replied).toBe(true)
+  }
+  expect(afterRequest(null, request({ stopReason: 'tool_use' })).replied).toBe(false)
+  expect(afterRequest(null, request({ stopReason: null })).replied).toBe(false)
+  expect(afterRequest(cache({ replied: true }), request({ stopReason: 'tool_use' })).replied).toBe(true)
 })
 
 test("a restored value from this session is kept; one from another becomes this session's, without its expiry", () => {
@@ -452,6 +498,7 @@ test('with no expiry kept, a resumed conversation brings back its missed mark al
     color: undefined,
     isDim: false,
     missed: true,
+    warming: false,
     icon: expect.stringContaining('<svg'),
     fill: 'rgba(138,143,152,0.10)',
     card: ['Cache figures come with the next response', 'This turn missed the cache: tools changed', 'It wrote 741k again'],
@@ -476,6 +523,7 @@ test('after a restart the pill shows the cache as the last response left it, and
     color: undefined,
     isDim: false,
     missed: false,
+    warming: false,
     icon: expect.stringContaining('<svg'),
     fill: 'rgba(46,154,131,0.10)',
     card: [

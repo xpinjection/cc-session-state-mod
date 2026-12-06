@@ -3,6 +3,7 @@
 import type {
   AgentInfo,
   AgentSpawnInput,
+  ModelForkRequest,
   On,
   SessionContextUsage,
   SessionMeasureInput,
@@ -177,6 +178,7 @@ export function cache(fields: Partial<Cache> = {}): Cache {
     compacted: false,
     expiresAt: null,
     ttl: null,
+    replied: true,
     sessionId: 'session-1',
     ...fields,
   }
@@ -225,6 +227,8 @@ export type Response = {
   after?: SessionPromptCache
   /** The model id the API reports; the session's when not given. */
   apiModel?: string
+  /** Why the model stopped; `end_turn`, a reply, when not given. */
+  stopReason?: 'end_turn' | 'tool_use' | 'max_tokens' | 'stop_sequence' | 'refusal' | 'pause_turn'
 } | null
 
 /** Where a request is made: its turn, its place in the turn, and a subagent's id. */
@@ -244,7 +248,7 @@ export function requests($: Engine, on: On, world: CacheWorld) {
       index: e.index,
       answer: '',
       toolUses: [],
-      stopReason: response === null ? null : 'end_turn',
+      stopReason: response === null ? null : (response.stopReason ?? 'end_turn'),
       usage:
         response === null
           ? null
@@ -277,6 +281,83 @@ export async function resultOf<C, R>(stream: AsyncGenerator<C, R>): Promise<R> {
   return step.value
 }
 
+/** One answer the fork stand-in gives a call to `$.model.fork`. */
+export type ForkAnswer =
+  | { kind: 'answered'; read: number; write: number }
+  | { kind: 'api-error'; status: number | null }
+  | { kind: 'empty-reply'; read: number; write: number }
+  | { kind: 'nothing-to-fork' }
+  | { kind: 'reject' }
+
+/** The fork stand-in as a test turns it. */
+export type ForksStandIn = {
+  /** Each call's request, in order. */
+  calls: ModelForkRequest[]
+  /** The answers the next calls get, first one first; once none is left, `answer`. */
+  queue: ForkAnswer[]
+  /** What every call gets once `queue` is empty: answered, reading 741,000 and writing 300. */
+  answer: ForkAnswer
+  /** While true, each call waits for `release()` before it answers. */
+  isHeld: boolean
+  /** Lets every held call answer. */
+  release: () => void
+}
+
+const forkUsage = (read: number, write: number) => ({
+  input_tokens: 34,
+  output_tokens: 4,
+  cache_read_input_tokens: read,
+  cache_creation_input_tokens: write,
+})
+
+/**
+ * Stands for `$.model.fork`: answers each call with the next queued answer,
+ * recording its request. With `renew` given, a fork that read the cache moves
+ * `world`'s expiry as Claude Code does: to when it was sent plus the
+ * lifetime. A `reject` answer refuses the call, so it rejects.
+ */
+export function forks(on: On, renew?: { world: CacheWorld; clock: { now: () => number } }): ForksStandIn {
+  let held: Promise<void> | undefined
+  let releaseHeld: (() => void) | undefined
+  const standIn: ForksStandIn = {
+    calls: [],
+    queue: [],
+    answer: { kind: 'answered', read: 741_000, write: 300 },
+    isHeld: false,
+    release: () => {
+      releaseHeld?.()
+      held = undefined
+      releaseHeld = undefined
+    },
+  }
+  on('model.fork', async (_, e) => {
+    standIn.calls.push(e)
+    const sentAt = renew?.clock.now() ?? 0
+    const answer = standIn.queue.shift() ?? standIn.answer
+    if (standIn.isHeld) {
+      held ??= new Promise<void>(resolve => {
+        releaseHeld = resolve
+      })
+      await held
+    }
+    if (answer.kind === 'reject') return { deny: 'refused by the test' }
+    if (answer.kind === 'nothing-to-fork') return { value: { isAnswered: false, reason: 'nothing-to-fork' } }
+    if (answer.kind === 'api-error') {
+      return {
+        value: { isAnswered: false, reason: 'api-error', status: answer.status, error: 'overloaded', usage: forkUsage(0, 0) },
+      }
+    }
+    const figures = renew?.world.promptCache
+    if (renew !== undefined && figures?.expiresAt !== undefined && answer.read > 0) {
+      renew.world.promptCache = { ...figures, expiresAt: sentAt + (figures.ttl === '1h' ? 3_600_000 : 300_000) }
+    }
+    const usage = forkUsage(answer.read, answer.write)
+    if (answer.kind === 'empty-reply') return { value: { isAnswered: false, reason: 'empty-reply', usage } }
+    return { value: { isAnswered: true, text: 'warm', usage } }
+  })
+  return standIn
+}
+
 /** What the cache pill shows on the desktop app, or null when it is hidden. */
 export type CacheShown = {
   /** The pill's text; null when the mark shows alone. */
@@ -285,6 +366,8 @@ export type CacheShown = {
   color: unknown
   isDim: boolean
   missed: boolean
+  /** Whether the dim `warming` mark shows, before `missed`. */
+  warming: boolean
   /** The hourglass's SVG source. */
   icon: string
   /** The pill's fill. */
@@ -301,13 +384,14 @@ export async function cacheShown($: Engine): Promise<CacheShown | null> {
   if (pill === undefined) return null
   const children = (pill.children ?? []).filter((child): child is Drawn => typeof child === 'object' && child !== null)
   const texts = children.filter(child => child.type === 'Text')
-  const main = texts.find(text => textOf(text) !== 'missed')
+  const main = texts.find(text => textOf(text) !== 'missed' && textOf(text) !== 'warming')
   const [card] = elementsOf(pill, el => el.props?.position === 'absolute')
   return {
     text: main === undefined ? null : textOf(main),
     color: main?.props?.color,
     isDim: main?.props?.dimColor === true,
     missed: texts.some(text => textOf(text) === 'missed' && text.props?.color === 'warning'),
+    warming: texts.some(text => textOf(text) === 'warming' && text.props?.dimColor === true),
     icon: String(children.find(child => child.type === 'Svg')?.props?.source),
     fill: pill.props?.backgroundColor,
     card: elementsOf(card, el => el.type === 'Text').map(textOf),

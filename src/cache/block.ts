@@ -1,101 +1,19 @@
-// The cache block: what it keeps of the main conversation's prompt cache, the
-// hooks that keep it right through requests, compactions and restores, and
-// the one timer that redraws the pill as time passes. Claude Code's own
-// figures are read while drawing (pill.tsx), never kept.
+// The cache block: how it judges the main conversation's requests, the hooks
+// that keep its value (kept.ts) right through requests, compactions and
+// restores and that stop or move keeping the cache warm (warm.ts), and the
+// one timer that redraws the pill as time passes. Claude Code's own figures
+// are read while drawing (pill.tsx), never kept.
 import type { EngineInterface, ModelUsage, On, SessionPromptCache, Timer } from 'claude-code'
 
 import type { Cache, CacheMiss } from '../../types'
-import { isCause, keptCauses, unitedCauses } from './causes'
+import { keptCauses, unitedCauses } from './causes'
+import { currentCache, keepCache, restoredCache } from './kept'
+import { afterResponse, armPingQuietly, cancelPing, currentWarming, stopWarming } from './warm'
 
-const CACHE = { plugin: 'session-state', key: 'cache' } as const
+export { asCache, currentCache, restoredCache } from './kept'
 
 /** The share of what was cached a request must read not to count as a miss. */
 const MISS_BELOW = 0.75
-
-/** Longer than any session id, turn id or model name Claude Code gives; a longer value is refused. */
-const MAX_TEXT = 200
-
-const isCount = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
-
-const isText = (value: unknown, minLength: number): value is string =>
-  typeof value === 'string' && value.length >= minLength && value.length <= MAX_TEXT
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
-
-const isTtl = (value: unknown): value is '5m' | '1h' => value === '5m' || value === '1h'
-
-/** A kept miss, null for none, or undefined when the value is not one. */
-function asMiss(value: unknown): CacheMiss | null | undefined {
-  if (value === null) return null
-  if (!isRecord(value)) return undefined
-  const { turnId, causes, written } = value
-  const isWellFormed =
-    isText(turnId, 1) &&
-    Array.isArray(causes) &&
-    causes.every(isCause) &&
-    new Set(causes).size === causes.length &&
-    isCount(written)
-  return isWellFormed ? { turnId, causes: [...causes], written } : undefined
-}
-
-/**
- * A kept value as the block keeps one, or null when the value is not one:
- * the transcript can be read and edited by the model's tools or anyone with
- * the file, so a restored value is input, checked before use.
- */
-export function asCache(value: unknown): Cache | null {
-  if (!isRecord(value)) return null
-  const { cached, model, compacted, sessionId } = value
-  const miss = asMiss(value.miss)
-  // Values kept before these two were added have neither: read as none.
-  const expiresAt = value.expiresAt === undefined ? null : value.expiresAt
-  const ttl = value.ttl === undefined ? null : value.ttl
-  const isWellFormed =
-    isCount(cached) &&
-    isText(model, 0) &&
-    miss !== undefined &&
-    typeof compacted === 'boolean' &&
-    (expiresAt === null || isCount(expiresAt)) &&
-    (ttl === null || isTtl(ttl)) &&
-    isText(sessionId, 1)
-  return isWellFormed ? { cached, model, miss, compacted, expiresAt, ttl, sessionId } : null
-}
-
-/**
- * What a value the engine restores becomes, in the session `sessionId`:
- * nothing when it is malformed; as kept when it belongs to this session (the
- * same conversation reopened); when it belongs to another (a rewind or a
- * branch, made as a fork), this session's from now on, without the expiry:
- * at that point it is only a lower bound, since later requests of the
- * conversation read that part of the cache and renewed it.
- */
-export function restoredCache(value: unknown, sessionId: string): Cache | null {
-  const restored = asCache(value)
-  if (restored === null) return null
-  return restored.sessionId === sessionId ? restored : { ...restored, expiresAt: null, ttl: null, sessionId }
-}
-
-/**
- * The kept value of this session's conversation, or null when none is kept,
- * it is malformed, or it belongs to another conversation (one a `/clear` left
- * behind in the same process).
- */
-export async function currentCache($: EngineInterface): Promise<Cache | null> {
-  const { value } = await $.state.get(CACHE)
-  const kept = asCache(value)
-  return kept !== null && kept.sessionId === (await $.session.id()) ? kept : null
-}
-
-/**
- * The one write of the kept value. It always passes `lasts: "transcript"`: a
- * single write without it would stop the value coming back with the
- * conversation.
- */
-async function keepCache($: EngineInterface, value: Cache) {
-  await $.state.set(CACHE, value, { lasts: 'transcript' })
-}
 
 /** One main-thread request that got a response, as the block judges it. */
 export type Request = {
@@ -110,8 +28,16 @@ export type Request = {
   causesBefore: readonly unknown[] | undefined
   /** Claude Code's figures after the response: its causes of the latest miss, the expiry and lifetime. */
   after: SessionPromptCache | undefined
+  /** Why the model stopped. */
+  stopReason: StopReason
   sessionId: string
 }
+
+/** Why a response's model stopped, as `turn.step` reports it; null when no response arrived. */
+export type StopReason = 'end_turn' | 'max_tokens' | 'stop_sequence' | 'tool_use' | 'pause_turn' | 'compaction' | 'refusal' | 'model_context_window_exceeded' | null
+
+/** The stop reasons of a response that ends its turn with a reply: it calls no tool and does not pause. */
+const REPLIES: readonly StopReason[] = ['end_turn', 'stop_sequence', 'max_tokens', 'refusal']
 
 /**
  * Whether a request missed the cache: it read less than three quarters of
@@ -142,7 +68,8 @@ export function freshCauses(before: readonly unknown[] | undefined, after: reado
 /**
  * The kept value after a request: what it read and wrote, the expiry and
  * lifetime Claude Code reported after it, the model it was sent with, and the
- * turn's misses. A miss's causes are those Claude Code gave for it
+ * turn's misses, and whether a turn of the conversation has ended with a
+ * reply (the keep-warm button waits for one). A miss's causes are those Claude Code gave for it
  * (freshCauses), with `model_changed` when the model is not the last
  * request's: Claude Code does not always give it. A miss joins one already
  * kept for the same turn; with no miss, the turn's kept miss stays and another
@@ -169,6 +96,7 @@ export function afterRequest(kept: Cache | null, request: Request): Cache {
     compacted: false,
     expiresAt: after?.expiresAt ?? null,
     ttl: after?.expiresAt === undefined ? null : after.ttl,
+    replied: (kept?.replied ?? false) || REPLIES.includes(request.stopReason),
     sessionId: request.sessionId,
   }
 }
@@ -187,8 +115,10 @@ export function armTimer($: EngineInterface, ms: number | null) {
 
 export function registerCacheBlock(on: On) {
   // Each main-thread request that got a response: judged against the last
-  // one, then kept. A subagent's request, or one with no response, changes
-  // nothing. The response passes on unchanged.
+  // one, then kept; the reason warming stopped goes, and a pending retry with
+  // it, since the response renewed the cache. A subagent's request, or one
+  // with no response, changes nothing; a keep-warm ping raises none. The
+  // response passes on unchanged.
   on('turn.step', async function* ($, e, next) {
     if (e.agentId !== undefined) return yield* next(e)
     const model = await $.session.model()
@@ -202,41 +132,76 @@ export function registerCacheBlock(on: On) {
       isRewritten: before !== undefined && before.recacheTokens === undefined,
       causesBefore: before?.lastMissCauses,
       after: (await $.session.usage()).promptCache,
+      stopReason: result.stopReason,
       sessionId: await $.session.id(),
     }
     await keepCache($, afterRequest(await currentCache($), request))
+    try {
+      await afterResponse($)
+    } catch {
+      // Warming keeps what it held; the next response tries again.
+    }
     return result
   })
 
-  // A compaction of the main conversation shows at once, and the next
-  // request is not judged, even after a swap that loses Claude Code's sign of
-  // it. The matcher leaves out `precompute` and keeps this hook apart from the
-  // context block's.
+  // A compaction of the main conversation shows at once, the next request is
+  // not judged, even after a swap that loses Claude Code's sign of it, and
+  // warming stops. The matcher leaves out `precompute` and keeps this hook
+  // apart from the context block's.
   on('session.compact', { trigger: ['manual', 'auto', 'plugin'] }, async ($, e, next) => {
     const result = await next(e)
     if (e.agentId !== undefined || result.skip !== undefined) return result
     const kept = await currentCache($)
     if (kept !== null && !kept.compacted) await keepCache($, { ...kept, compacted: true })
+    try {
+      await stopWarming($, 'compacted')
+    } catch {
+      // The check before the next ping stops it (warm.ts, rule 3).
+    }
     return result
   })
 
   // The app does not redraw the band on a model switch; its picker runs
-  // `/model`, so the warning shows once the command has run.
+  // `/model`, so the warning shows once the command has run, and warming
+  // stops when the model is no longer the last request's. Each ping checks
+  // the model too, for a switch that did not come through here.
   on('command.run', { command: 'model' }, async ($, e, next) => {
     const result = await next(e)
     $.ui.invalidate('ui.render')
+    try {
+      if ((await currentWarming($))?.state === 'on') {
+        const kept = await currentCache($)
+        const model = await $.session.model()
+        if (kept !== null && kept.model !== '' && kept.model !== model) await stopWarming($, 'model')
+      }
+    } catch {
+      // The check before the next ping stops it (warm.ts, rule 4).
+    }
     return result
   })
 
-  // Claude Code's figures moved: draw them, which sets the timer again.
+  // Claude Code's figures moved: draw them, which sets the timer again. Once
+  // the event has passed on, a 5-minute cache stops warming; otherwise the
+  // next ping follows the expiry. Both read Claude Code's live figures, since
+  // a measurement raised as a response arrives carries those from before it.
   on('session.measure', { changed: 'promptCache' }, async ($, e, next) => {
     $.ui.invalidate('ui.render')
-    return next(e)
+    const result = await next(e)
+    try {
+      if ((await currentWarming($))?.state === 'on') {
+        if ((await $.session.usage()).promptCache?.ttl === '5m') await stopWarming($, 'lifetime')
+        await armPingQuietly($)
+      }
+    } catch {
+      // The check before the next ping stops it (warm.ts, rule 2).
+    }
+    return result
   })
 
   on('session.end', async ($, e, next) => {
     timer?.cancel()
     timer = undefined
+    cancelPing()
     return next(e)
   })
 

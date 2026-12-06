@@ -154,7 +154,7 @@ test('a pill with no card lines draws without a card', async ($, on) => {
   expect(pill?.children).toEqual([expect.objectContaining({ type: 'Text', children: ['bare'] })])
 })
 
-test("a card line's button is drawn dim at the end of its line", async ($, on) => {
+test("a card line's button is drawn dim at the end of its line, with room above and below", async ($, on) => {
   quiet(on)
   // Stands for a block whose card lines hold buttons: drawn where the band is.
   on('ui.render', { component: 'AbovePrompt' }, ($, e) => {
@@ -177,7 +177,12 @@ test("a card line's button is drawn dim at the end of its line", async ($, on) =
   const lines = (card?.children ?? []) as { type?: string; props?: Record<string, unknown>; children?: unknown[] }[]
 
   expect(lines.map(line => line.type)).toEqual(['Text', 'Box', 'Text'])
-  expect(lines[1]?.props).toMatchObject({ flexDirection: 'row', alignItems: 'center' })
+  expect(lines[1]?.props).toMatchObject({
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginY: 'xs',
+  })
   expect(lines[1]?.children).toEqual([
     expect.objectContaining({ type: 'Text', children: ['First line'] }),
     expect.objectContaining({ type: 'Button', props: expect.objectContaining({ key: 'open:1', label: 'open', dimColor: true }) }),

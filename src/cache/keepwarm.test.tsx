@@ -1,0 +1,521 @@
+// Keeping the cache warm, driven as the person and Claude Code drive it: a
+// press on the cache card's `keep warm 8h`, the one ping timer and its pings
+// through `$.model.fork`, the hooks that stop or move warming, and `stop`.
+import { expect, mock, test } from 'claude-code/testing'
+
+import type { On } from 'claude-code'
+
+import type { Cache, Warming } from '../../types'
+import {
+  BAND,
+  SUMMARY,
+  cache,
+  cacheEngine,
+  cacheShown,
+  forks,
+  promptCache,
+  requests,
+  restoredKept,
+  slash,
+  type CacheWorld,
+  type ForkAnswer,
+} from '../testkit'
+import { PING_PROMPT } from './warm'
+
+const MIN = 60_000
+const SEC = 1_000
+const OPUS = 'claude-opus-5-5'
+const SONNET = 'claude-sonnet-5-5'
+
+/** A time today in the local time zone. */
+const at = (hour: number, minute: number, second = 0) => new Date(2026, 11, 6, hour, minute, second).getTime()
+
+/**
+ * A session at 14:40 whose 1-hour cache expires at 15:30, with a kept value
+ * of a conversation that has replied. Claude Code moves the expiry after each
+ * fork that read the cache, as it does.
+ */
+function session(on: On, kept: Cache | null = cache({ model: OPUS })) {
+  const world: CacheWorld = { promptCache: promptCache({ expiresAt: at(15, 30) }), model: OPUS, sessionId: 'session-1' }
+  cacheEngine(on, world)
+  const clock = mock.clock(on, { now: at(14, 40) })
+  const redraws: string[] = []
+  on('ui.invalidate', (_, e) => {
+    redraws.push(e.event)
+    return { value: undefined }
+  })
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  on('command.run', (_, e) => ({ text: `ran /${e.command} ${e.args}` }))
+  on('session.compact', (_, e) => ({ messages: e.messages, tokensBefore: 512_000, tokensAfter: 16_000 }))
+  if (kept !== null) restoredKept(on, kept)
+  const fork = forks(on, { world, clock })
+  return { world, clock, fork, redraws }
+}
+
+/** Draws the band once and presses the card's button `key`. */
+async function press($: Parameters<typeof cacheShown>[0], key: string) {
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.drawn()
+  await ui.press({ key })
+  await ui.unmount()
+}
+
+/** Draws the band once, as the app does when it shows it. */
+async function draw($: Parameters<typeof cacheShown>[0]) {
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.drawn()
+  await ui.unmount()
+}
+
+/** The card's lines after its state lines. */
+async function warmLines($: Parameters<typeof cacheShown>[0]) {
+  return (await cacheShown($))?.card.slice(2)
+}
+
+/** Stands for a warming value held from before (a reload of the mod), read until the plugin writes its own. */
+function heldWarming(on: On, value: unknown) {
+  on('state.get', { plugin: 'session-state', key: 'warming' }, async (_, e, next) => {
+    const held = await next(e)
+    if (held.value?.version !== 0) return held
+    return { value: { value: value as Warming | null, version: 1 } }
+  })
+}
+
+/** Records the `lasts` of every write of the warming value, and its values. */
+function warmingWrites(on: On) {
+  const writes: { lasts: unknown; value: unknown }[] = []
+  on('state.set', { plugin: 'session-state', key: 'warming' }, (_, e, next) => {
+    writes.push({ lasts: e.lasts, value: e.value })
+    return next(e)
+  })
+  return writes
+}
+
+const MEASURE = { context: { window: 1_000_000 }, rateLimits: [] }
+
+// ---- 3.2 The press, the timer and the pings
+
+test('a press at 14:40 keeps the cache warm until 22:40 and pings at 15:20, with the design\'s prompt and no effort', async ($, on) => {
+  const { clock, fork } = session(on)
+
+  expect(await warmLines($)).toEqual(["Keep it warm while you're away"])
+  await press($, 'warm')
+  expect(await cacheShown($)).toMatchObject({ text: '50 min', warming: true })
+  expect(await warmLines($)).toEqual(['Warming until 22:40 · next ping at 15:20', 'No ping yet'])
+
+  await clock.set(at(15, 19, 59))
+  expect(fork.calls).toEqual([])
+  await clock.advance(SEC)
+  expect(fork.calls).toEqual([{ prompt: PING_PROMPT }])
+  expect(clock.now()).toBe(at(15, 20))
+})
+
+test('each answered ping counts what it read, and the next follows the renewed expiry', async ($, on) => {
+  const { clock, fork } = session(on)
+  await press($, 'warm')
+
+  await clock.set(at(15, 20))
+  expect(await cacheShown($)).toMatchObject({ text: '60 min', warming: true })
+  expect(await warmLines($)).toEqual(['Warming until 22:40 · next ping at 16:10', '1 ping read 741k'])
+
+  await clock.set(at(16, 10))
+  expect(fork.calls).toHaveLength(2)
+  expect(await warmLines($)).toEqual(['Warming until 22:40 · next ping at 17:00', '2 pings read 1.5M'])
+})
+
+test('a response that renews the cache moves the next ping', async ($, on) => {
+  const { world, clock, fork } = session(on)
+  await press($, 'warm')
+
+  await clock.set(at(15, 5))
+  world.promptCache = promptCache({ expiresAt: at(16, 5) })
+  await $.session.measure({ ...MEASURE, promptCache: world.promptCache, changed: ['promptCache'] })
+  await clock.set(at(15, 54, 59))
+  expect(fork.calls).toEqual([])
+  await clock.advance(SEC)
+  expect(fork.calls).toHaveLength(1)
+})
+
+test('a request that renewed the cache with no measurement moves the ping when the timer fires', async ($, on) => {
+  const { world, clock, fork } = session(on)
+  await press($, 'warm')
+
+  await clock.set(at(15, 19))
+  world.promptCache = promptCache({ expiresAt: at(16, 19) })
+  await clock.set(at(15, 20))
+  expect(fork.calls).toEqual([])
+  await clock.set(at(16, 9))
+  expect(fork.calls).toHaveLength(1)
+})
+
+test('pressed near expiry: a ping goes out at once', async ($, on) => {
+  const { clock, fork } = session(on)
+  await clock.set(at(15, 26))
+  await press($, 'warm')
+  await clock.settle()
+  expect(fork.calls).toHaveLength(1)
+  expect(await warmLines($)).toEqual(['Warming until 23:26 · next ping at 16:16', '1 ping read 741k'])
+})
+
+test('a busy API is retried at 15:21, 15:23 and 15:27, then warming stops', async ($, on) => {
+  const { clock, fork } = session(on)
+  fork.answer = { kind: 'api-error', status: 529 }
+  await press($, 'warm')
+
+  await clock.set(at(15, 20))
+  expect(fork.calls).toHaveLength(1)
+  expect(await warmLines($)).toEqual(['Warming until 22:40 · next ping at 15:21', 'No ping yet'])
+  await clock.set(at(15, 21))
+  expect(fork.calls).toHaveLength(2)
+  await clock.set(at(15, 23))
+  expect(fork.calls).toHaveLength(3)
+  await clock.set(at(15, 27))
+  expect(fork.calls).toHaveLength(4)
+  expect(await cacheShown($)).toMatchObject({ warming: false })
+  expect(await warmLines($)).toEqual(["Keep it warm while you're away", 'Warming stopped: the ping failed (529) after 3 retries'])
+  await clock.set(at(16, 0))
+  expect(fork.calls).toHaveLength(4)
+})
+
+test('stops: the cache already gone, nothing to fork, and a failure', async ($, on) => {
+  const { clock, fork } = session(on)
+  const answers: [ForkAnswer, string][] = [
+    [{ kind: 'answered', read: 0, write: 741_000 }, 'Warming stopped: the cache was already gone'],
+    [{ kind: 'nothing-to-fork' }, 'Warming stopped: nothing to fork until the turn ends'],
+    [{ kind: 'api-error', status: 403 }, 'Warming stopped: the ping failed (403)'],
+    [{ kind: 'reject' }, 'Warming stopped: the ping failed'],
+  ]
+  await clock.set(at(15, 25))
+  for (const [answer, reason] of answers) {
+    fork.answer = answer
+    await press($, 'warm')
+    await clock.settle()
+    expect(await warmLines($)).toEqual(["Keep it warm while you're away", reason])
+  }
+  expect(fork.calls).toHaveLength(4)
+})
+
+test('stop cancels the timer: no ping goes out, and the button comes back', async ($, on) => {
+  const { clock, fork } = session(on)
+  await press($, 'warm')
+  await press($, 'warm-stop')
+  expect(await cacheShown($)).toMatchObject({ warming: false })
+  expect(await warmLines($)).toEqual(["Keep it warm while you're away"])
+  await clock.set(at(16, 0))
+  expect(fork.calls).toEqual([])
+})
+
+test('one ping is out at a time, however often the timer is armed', async ($, on) => {
+  const { world, clock, fork } = session(on)
+  fork.isHeld = true
+  await press($, 'warm')
+  await clock.set(at(15, 20))
+  expect(fork.calls).toHaveLength(1)
+  await draw($)
+  await $.session.measure({ ...MEASURE, promptCache: world.promptCache, changed: ['promptCache'] })
+  await draw($)
+  await clock.advance(30 * SEC)
+  expect(fork.calls).toHaveLength(1)
+  fork.release()
+  await clock.settle()
+  expect(await warmLines($)).toEqual(['Warming until 22:40 · next ping at 16:10', '1 ping read 741k'])
+})
+
+test('a ping\'s result is dropped after a stop or a new press', async ($, on) => {
+  const { clock, fork } = session(on)
+  fork.isHeld = true
+  await press($, 'warm')
+  await clock.set(at(15, 20))
+  await press($, 'warm-stop')
+  fork.release()
+  await clock.settle()
+  expect(await warmLines($)).toEqual(["Keep it warm while you're away"])
+
+  // A new press while the next ping is out: the old window's result counts for nothing.
+  await press($, 'warm')
+  await clock.settle()
+  expect(fork.calls).toHaveLength(1)
+  await clock.set(at(16, 10))
+  expect(fork.calls).toHaveLength(2)
+  await press($, 'warm-stop')
+  await press($, 'warm')
+  fork.release()
+  await clock.settle()
+  expect((await warmLines($))?.at(-1)).toBe('No ping yet')
+})
+
+test('warming ends after the last ping before 22:40: at most 10 pings', async ($, on) => {
+  const { clock, fork } = session(on)
+  await press($, 'warm')
+  await clock.set(at(22, 39))
+  expect(fork.calls.length).toBeLessThanOrEqual(10)
+  expect(fork.calls).toHaveLength(9)
+  expect(await cacheShown($)).toMatchObject({ warming: false })
+  expect(await warmLines($)).toEqual(["Keep it warm while you're away"])
+  await clock.set(at(23, 59))
+  expect(fork.calls).toHaveLength(9)
+})
+
+test('a window held from before a reload arms the timer again and pings on time', async ($, on) => {
+  const { clock, fork } = session(on)
+  heldWarming(on, { state: 'on', armedAt: at(14, 0), until: at(22, 0), pings: 0, read: 0, retries: 0, retryAt: null, sessionId: 'session-1' })
+  await draw($)
+  await clock.set(at(15, 19))
+  expect(fork.calls).toEqual([])
+  await clock.set(at(15, 20))
+  expect(fork.calls).toHaveLength(1)
+})
+
+test('a window held across a sleep past the expiry sends nothing and stops', async ($, on) => {
+  const { clock, fork } = session(on)
+  heldWarming(on, { state: 'on', armedAt: at(14, 0), until: at(22, 0), pings: 0, read: 0, retries: 0, retryAt: null, sessionId: 'session-1' })
+  await clock.set(at(15, 35))
+  await draw($)
+  await clock.settle()
+  expect(fork.calls).toEqual([])
+  expect((await cacheShown($))?.card.at(-1)).toBe('Warming stopped: the cache expired before the next ping')
+})
+
+// ---- 2.1 The warming value's one write and its check
+
+test('the warming value is written without lasts', async ($, on) => {
+  const { clock } = session(on)
+  const writes = warmingWrites(on)
+  await press($, 'warm')
+  await clock.set(at(15, 20))
+  await press($, 'warm-stop')
+  expect(writes.length).toBeGreaterThanOrEqual(3)
+  expect(writes.every(write => write.lasts === undefined)).toBe(true)
+  expect(writes[0]?.value).toMatchObject({ state: 'on', armedAt: at(14, 40), until: at(22, 40) })
+  expect(writes.at(-1)?.value).toBeNull()
+})
+
+test('a malformed warming value, or another session\'s, reads as none', async ($, on) => {
+  const { clock, fork } = session(on)
+  heldWarming(on, { state: 'on', armedAt: at(14, 0), until: at(22, 0), pings: 0, read: 0, retries: 0, retryAt: null, sessionId: 'session-0' })
+  expect(await cacheShown($)).toMatchObject({ warming: false })
+  expect(await warmLines($)).toEqual(["Keep it warm while you're away"])
+  await clock.set(at(16, 0))
+  expect(fork.calls).toEqual([])
+})
+
+test('a malformed held value reads as none', async ($, on) => {
+  session(on)
+  heldWarming(on, { state: 'on', armedAt: at(14, 0), until: at(13, 0), pings: -1, read: 0, retries: 0, retryAt: null, sessionId: 'session-1' })
+  expect(await cacheShown($)).toMatchObject({ warming: false })
+})
+
+test('a press whose write is refused changes nothing', async ($, on) => {
+  const { clock, fork } = session(on)
+  on('state.set', { plugin: 'session-state', key: 'warming' }, () => ({ deny: 'not now' }))
+  await press($, 'warm')
+  expect(await cacheShown($)).toMatchObject({ warming: false })
+  expect(await warmLines($)).toEqual(["Keep it warm while you're away"])
+  await clock.set(at(16, 0))
+  expect(fork.calls).toEqual([])
+})
+
+// ---- 3.3 The hooks
+
+test('a compaction stops warming, and the card reads its three lines', async ($, on) => {
+  const { world, clock, fork } = session(on)
+  await press($, 'warm')
+  await $.session.compact({ trigger: 'manual', messages: [SUMMARY] })
+  world.promptCache = promptCache({ expiresAt: at(15, 30), recacheTokens: undefined })
+  expect((await cacheShown($))?.card).toEqual(['Compacted', 'The next message writes a new, smaller cache', 'Warming stopped: compacted'])
+  await clock.set(at(16, 0))
+  expect(fork.calls).toEqual([])
+})
+
+test('a model switch stops warming; a /model that leaves the model unchanged does not', async ($, on) => {
+  const { world, fork, clock } = session(on)
+  await press($, 'warm')
+  await $.command.run(slash('model', OPUS))
+  expect(await cacheShown($)).toMatchObject({ warming: true })
+
+  world.model = SONNET
+  await $.command.run(slash('model', SONNET))
+  expect(await cacheShown($)).toMatchObject({ warming: false })
+  expect((await cacheShown($))?.card.at(-1)).toBe('Warming stopped: model changed')
+  await clock.set(at(16, 0))
+  expect(fork.calls).toEqual([])
+})
+
+test('a model switch that did not come through /model stops warming before the ping', async ($, on) => {
+  const { world, fork, clock } = session(on)
+  await press($, 'warm')
+  world.model = SONNET
+  await clock.set(at(15, 20))
+  expect(fork.calls).toEqual([])
+  expect((await cacheShown($))?.card.at(-1)).toBe('Warming stopped: model changed')
+})
+
+test('a response that leaves a 5-minute cache stops warming', async ($, on) => {
+  const { world, fork, clock } = session(on)
+  await press($, 'warm')
+  await clock.set(at(15, 0))
+  world.promptCache = promptCache({ expiresAt: at(15, 5), ttl: '5m' })
+  await $.session.measure({ ...MEASURE, promptCache: world.promptCache, changed: ['promptCache'] })
+  expect((await cacheShown($))?.card.at(-1)).toBe('Warming stopped: the cache lasts 5 minutes now')
+  await clock.set(at(16, 0))
+  expect(fork.calls).toEqual([])
+})
+
+test('the next main-thread response clears the reason warming stopped', async ($, on) => {
+  const { world, clock, fork } = session(on)
+  const send = requests($, on, world)
+  fork.answer = { kind: 'nothing-to-fork' }
+  await clock.set(at(15, 25))
+  await press($, 'warm')
+  await clock.settle()
+  expect((await cacheShown($))?.card.at(-1)).toBe('Warming stopped: nothing to fork until the turn ends')
+
+  await send({ turnId: 'turn-2' }, { read: 741_000, write: 900, after: promptCache({ expiresAt: at(16, 25) }) })
+  expect(await warmLines($)).toEqual(["Keep it warm while you're away"])
+})
+
+test('a ping is not one of the conversation\'s requests: no miss after it, and the miss mark stays through it', async ($, on) => {
+  const miss = { turnId: 'turn-1', causes: ['tools_changed' as const], written: 741_000 }
+  const { world, clock } = session(on, cache({ model: OPUS, miss }))
+  const send = requests($, on, world)
+  await press($, 'warm')
+  await clock.set(at(15, 20))
+  expect(await cacheShown($)).toMatchObject({ text: '60 min', warming: true, missed: true })
+
+  // The next turn's first request reads all the last main request cached: no miss.
+  await send({ turnId: 'turn-2' }, { read: 741_000, write: 600, after: promptCache({ expiresAt: at(16, 25) }) })
+  expect(await cacheShown($)).toMatchObject({ missed: false })
+})
+
+test('the end of the session cancels the ping timer', async ($, on) => {
+  const { clock, fork } = session(on)
+  await press($, 'warm')
+  await $.session.end({ reason: 'prompt_input_exit', sessionId: 'session-1', resume: { id: 'session-1' } })
+  await clock.set(at(16, 0))
+  expect(fork.calls).toEqual([])
+})
+
+// ---- 4.2 The pill and the button
+
+test('the button is offered during a turn as between turns, and not before a reply', async ($, on) => {
+  const { world } = session(on, null)
+  const send = requests($, on, world)
+  await send({ turnId: 'turn-1' }, { read: 0, write: 76_000, stopReason: 'tool_use', after: promptCache({ expiresAt: at(15, 40) }) })
+  expect(await warmLines($)).toEqual([])
+  await send({ turnId: 'turn-1', index: 1 }, { read: 76_000, write: 900, after: promptCache({ expiresAt: at(15, 41) }) })
+  expect(await warmLines($)).toEqual(["Keep it warm while you're away"])
+  // The next turn's requests that call tools keep it.
+  await send({ turnId: 'turn-2' }, { read: 76_900, write: 300, stopReason: 'tool_use', after: promptCache({ expiresAt: at(15, 42) }) })
+  expect(await warmLines($)).toEqual(["Keep it warm while you're away"])
+})
+
+// ---- Fixes from the review
+
+test('two checks that overlap at the threshold send one ping', async ($, on) => {
+  const { clock, fork } = session(on)
+  // The ping timer's first read of the window answers late, so a drawing's check runs meanwhile.
+  let isSlow = false
+  on('state.get', { plugin: 'session-state', key: 'warming' }, async (_, e, next) => {
+    if (isSlow) {
+      isSlow = false
+      await clock.sleep(SEC)
+    }
+    return next(e)
+  })
+  await press($, 'warm')
+  fork.isHeld = true
+  isSlow = true
+  await clock.set(at(15, 20))
+  await draw($)
+  await clock.settle()
+  expect(fork.calls).toHaveLength(1)
+  await clock.advance(SEC)
+  expect(fork.calls).toHaveLength(1)
+  fork.release()
+  await clock.settle()
+  expect(await warmLines($)).toEqual(['Warming until 22:40 · next ping at 16:10', '1 ping read 741k'])
+})
+
+test('a response that renews the cache while a retry is pending gives the next ping its own retries', async ($, on) => {
+  const { world, clock, fork } = session(on)
+  const send = requests($, on, world)
+  fork.answer = { kind: 'api-error', status: 529 }
+  await press($, 'warm')
+  await clock.set(at(15, 20))
+  expect(await warmLines($)).toEqual(['Warming until 22:40 · next ping at 15:21', 'No ping yet'])
+
+  await clock.set(at(15, 20, 30))
+  await send({ turnId: 'turn-2' }, { read: 741_000, write: 600, after: promptCache({ expiresAt: at(16, 20, 30) }) })
+  expect(await warmLines($)).toEqual(['Warming until 22:40 · next ping at 16:10', 'No ping yet'])
+
+  // The next ping, refused too, is retried after 1, 2 and 4 minutes, then stops after 3 retries.
+  await clock.set(at(16, 10, 30))
+  expect(fork.calls).toHaveLength(2)
+  expect(await warmLines($)).toEqual(['Warming until 22:40 · next ping at 16:11', 'No ping yet'])
+  await clock.set(at(16, 17, 30))
+  expect(fork.calls).toHaveLength(5)
+  expect((await cacheShown($))?.card.at(-1)).toBe('Warming stopped: the ping failed (529) after 3 retries')
+})
+
+test('the measurement passes on before warming reads anything, and its own stale lifetime stops nothing', async ($, on) => {
+  const order: string[] = []
+  on('session.measure', { changed: 'promptCache' }, (_, e, next) => {
+    order.push('engine')
+    return next(e)
+  })
+  on('state.get', { plugin: 'session-state', key: 'warming' }, (_, e, next) => {
+    order.push('warming read')
+    return next(e)
+  })
+  const { world, clock, fork } = session(on)
+  await press($, 'warm')
+  order.length = 0
+  // Raised as a response arrives: it carries a 5-minute lifetime from before, while Claude Code's live figures say 1 hour.
+  const stale = promptCache({ expiresAt: at(15, 30), ttl: '5m' })
+  expect(await $.session.measure({ ...MEASURE, promptCache: stale, changed: ['promptCache'] })).toEqual({ changed: ['promptCache'] })
+  expect(order[0]).toBe('engine')
+  expect(order).toContain('warming read')
+  expect(await cacheShown($)).toMatchObject({ warming: true })
+  await clock.set(at(15, 20))
+  expect(fork.calls).toHaveLength(1)
+  expect(world.promptCache?.ttl).toBe('1h')
+})
+
+test('a /model run redraws the band even when the warming read fails', async ($, on) => {
+  on('state.get', { plugin: 'session-state', key: 'warming' }, () => ({ deny: 'not now' }))
+  const { redraws } = session(on)
+  expect(await $.command.run(slash('model', SONNET))).toEqual({ text: `ran /model ${SONNET}` })
+  expect(redraws).toContain('ui.render')
+})
+
+test('a ping whose result cannot be written leaves warming on, and the next goes out on time', async ($, on) => {
+  let isWriteRefused = false
+  on('state.set', { plugin: 'session-state', key: 'warming' }, (_, e, next) => (isWriteRefused ? { deny: 'not now' } : next(e)))
+  const { clock, fork } = session(on)
+  await press($, 'warm')
+  isWriteRefused = true
+  await clock.set(at(15, 20))
+  expect(fork.calls).toHaveLength(1)
+  expect(await cacheShown($)).toMatchObject({ warming: true })
+  expect(await warmLines($)).toEqual(['Warming until 22:40 · next ping at 16:10', 'No ping yet'])
+  await clock.set(at(16, 10))
+  expect(fork.calls).toHaveLength(2)
+})
+
+test('a check whose stop cannot be written leaves the band drawn, and the next drawing stops warming', async ($, on) => {
+  let isWriteRefused = false
+  on('state.set', { plugin: 'session-state', key: 'warming' }, (_, e, next) => (isWriteRefused ? { deny: 'not now' } : next(e)))
+  const { world, clock, fork } = session(on)
+  await press($, 'warm')
+  isWriteRefused = true
+  // The lifetime changes with no measurement: the timer's check would stop warming, and its write is refused.
+  await clock.set(at(15, 0))
+  world.promptCache = promptCache({ expiresAt: at(15, 5), ttl: '5m' })
+  await clock.set(at(15, 2))
+  expect(await cacheShown($)).toMatchObject({ warming: true })
+  isWriteRefused = false
+  await draw($)
+  await clock.settle()
+  expect((await cacheShown($))?.card.at(-1)).toBe('Warming stopped: the cache lasts 5 minutes now')
+  expect(fork.calls).toEqual([])
+})

@@ -86,7 +86,10 @@ export function drawPill(ui: DesktopUi, pill: Pill): RenderElement {
 /**
  * A pill's hover card: hidden until the pointer is over its pill, then drawn
  * above the band without moving anything. It takes no key, since a keyed Box
- * scopes its own hover and a hidden one is never hovered.
+ * scopes its own hover and a hidden one is never hovered. A line with a button
+ * gets the surface's smallest spacing above and below, since a desktop draws
+ * its native button taller than a line of text, and holds the button at its
+ * right edge.
  */
 export function hoverCard(ui: DesktopUi, lines: readonly CardLine[]): RenderElement {
   const { Box, Text } = ui
@@ -107,7 +110,7 @@ export function hoverCard(ui: DesktopUi, lines: readonly CardLine[]): RenderElem
         line.button === undefined ? (
           <Text dimColor={line.isDim === true}>{line.text}</Text>
         ) : (
-          <Box flexDirection="row" alignItems="center" columnGap={1}>
+          <Box flexDirection="row" alignItems="center" justifyContent="space-between" columnGap={1} marginY="xs">
             <Text dimColor={line.isDim === true}>{line.text}</Text>
             {drawButton(ui, line.button)}
           </Box>
