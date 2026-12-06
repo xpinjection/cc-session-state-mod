@@ -180,3 +180,12 @@ A ping SHALL NOT count as a miss, SHALL NOT change what the next main-thread req
 #### Scenario: Miss mark through a ping
 - **WHEN** the pill shows `missed` and a ping is answered
 - **THEN** the pill still shows `missed` until the next turn's first response
+
+## MODIFIED Requirements
+
+### Requirement: Kept values are checked
+A kept value that comes back from the conversation SHALL be used only when it is well formed: a non-negative whole number of cached tokens, a model name, a miss that is none or known causes with a non-negative whole number of tokens written, whether a compaction came since the last request, the cache's expiry and lifetime or none, whether a turn has ended with a reply (yes for a value kept before that was kept), and the session it was kept in. Anything else SHALL be treated as nothing kept.
+
+#### Scenario: Malformed kept value
+- **WHEN** a session is resumed and the value kept with its conversation has a negative token count
+- **THEN** the block ignores it: no `missed` mark, no model warning, and the next request is not counted as a miss
