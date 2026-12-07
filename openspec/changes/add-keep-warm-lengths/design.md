@@ -2,11 +2,11 @@
 
 ## Context
 
-See proposal.md for why, and specs/cache-block/spec.md for what the buttons and the restart do. This change builds on `add-cache-keep-warm`, applied and archived first; its design describes the window, the ping timer, the checks before a ping and the readback, none of which change here.
+See proposal.md for why, and specs/cache-block/spec.md for what the buttons and the restart do. This change builds on `add-cache-keep-warm` (archived in 8ee154c), whose design describes the window, the ping timer, the checks before a ping and the readback. It also builds on `fix-review-findings` (archived in f9d549d), which made a ping result that cannot be recorded stop its window and a warm ping move the kept expiry. None of that changes here.
 
 What the length touches today:
 
-- `src/cache/warm.ts`: `WINDOW` (8 hours), `armed(now, sessionId)` setting `until = now + WINDOW`, and `pressKeepWarm($)`, which writes a new window whatever is held and resets `pingedFor`.
+- `src/cache/warm.ts`: `WINDOW` (8 hours), `armed(now, sessionId)` setting `until = now + WINDOW`, and `pressKeepWarm($)`, which writes a new window whatever is held and resets `pingedFor` and `stoppedWindow`. `ping()` applies a result only to the window it was sent for. A result other than warm that it cannot record marks that window stopped in memory (`stoppedWindow`, by `armedAt`), as a stop that could not be written does.
 - `src/cache/view.ts`: the button line (`keep warm 8h`, key `warm`), drawn only while warming is not `on` and `canKeepWarm` holds; while `on`, the `Warming until ...` line with `stop` (key `warm-stop`) and the dim pings line. `WarmActions.keepWarm` takes no argument.
 - `src/band.tsx`: since `page-subagents-card` (archived in 1070472), a `CardLine` holds a list of `buttons`, drawn together at the line's end a cell apart, in order; a `null` keeps a button's room empty. The cache card's `keep warm 8h` and `stop` and the subagents pill's `open` are lists of one, and `src/testkit.ts`'s `ShownLine` reads every Button of a drawn line as `buttons`.
 - The `Warming` value holds `armedAt` and `until` as absolute times, so a window of any length is already well formed (`asWarming` checks `until > armedAt`), and every check before a ping reads `until`, never a length.
@@ -31,7 +31,7 @@ What the length touches today:
 ```
 LENGTHS = [2 h, 4 h, 8 h]          in warm.ts, in place of WINDOW
 armed(now, sessionId, length)      until = now + length
-pressKeepWarm($, length)           writes armed(...), resets pingedFor, arms the ping timer
+pressKeepWarm($, length)           writes armed(...), resets pingedFor and stoppedWindow, arms the ping timer
 ```
 
 A window of length W on a 1-hour cache with the 10-minute threshold sends at most ceil(W / 50 min) pings (the first at once when pressed near expiry): 3, 5 and 10. The last ping falls within 50 minutes of the window's end and renews the cache for an hour, so the cache stays warm 10 to 60 minutes past the end (the spec's "The cache outlasts the window").
@@ -50,9 +50,10 @@ The idle line and the restart line do the same thing: arm a window of that lengt
 
 A restart's new window has a new `armedAt`, which the block already uses to tell windows apart:
 
-- a ping out at the restart still renews the cache, but `ping` applies its result only to the window it was sent for, so the new window's count starts at `No ping yet` (the spec's "Pings counted anew");
+- a ping out at the restart still renews the cache, and a warm one moves the kept expiry too, but `ping` applies its result only to the window it was sent for, so the new window's count starts at `No ping yet` (the spec's "Pings counted anew");
+- a result other than warm from that ping cannot be recorded, since its window is no longer held, so `ping` marks the old window stopped in memory; the new window's `armedAt` differs, so it pings on;
 - the module's one-ping-at-a-time flag stays set until that ping comes back, so the new window's timer sends nothing meanwhile, and the ping's own `armPing` afterwards sets the timer from the renewed expiry;
-- `pressKeepWarm` resets `pingedFor`, so the new window's checks start clean.
+- `pressKeepWarm` resets `pingedFor` and `stoppedWindow`, so the new window's checks start clean. A window stopped in memory only, by a stop or a ping result that could not be written, still shows as on, with `stop` and `Restart from now`; a restart there arms a window that pings.
 
 `WarmActions.keepWarm` takes the length; the view builds one button per entry of `LENGTHS`, labelled `2h`, `4h`, `8h`, each pressing `keepWarm(length)`. The pill hands in `(length) => pressKeepWarm($, length)`.
 
