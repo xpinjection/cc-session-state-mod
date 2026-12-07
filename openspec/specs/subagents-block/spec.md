@@ -204,8 +204,8 @@ The line of each agent started in the running Claude Code process SHALL hold a s
 - **THEN** its line has no button
 
 #### Scenario: Agent no longer listed
-- **WHEN** an ended agent is no longer listed in Background tasks
-- **THEN** its line in the card has no button
+- **WHEN** an agent started in the running process has ended and is no longer listed in Background tasks
+- **THEN** its line in the card still holds its button
 
 ### Requirement: Updates as agents start and end
 The pill SHALL update when an agent that counts starts and when one ends, and every 5 seconds while one is active, so the time and the context size in its card follow.
