@@ -125,6 +125,22 @@ test("another session's reading shows within a minute in a session left idle", a
   expect(shown?.card.at(-1)).toEqual({ text: 'Read at 22:00', isDim: true })
 })
 
+test("another session's newer reading of another week shows within a minute in a session left idle", async ($, on) => {
+  const { clock, held, redraws } = engine(on, MIDWEEK + 20 * SEC)
+  // This session read 60% of the week that resets on Friday at 10:00.
+  await $.session.measure(measuredWeek(60, RESETS))
+  expect((await sevenDayShown($))?.texts).toEqual(['7d', '60%'])
+
+  // Session B reads 10% of a week that resets on Thursday at 09:00 and writes it.
+  const thursday = at(10, 9, 0)
+  held.put('sevenDay', sevenDay({ percentUsed: 10, resetsAt: thursday, at: MIDWEEK + 30 * SEC }))
+  await clock.advance(MIN)
+  expect(redraws).toHaveLength(1)
+  const shown = await sevenDayShown($)
+  expect(shown?.texts).toEqual(['7d', '10%'])
+  expect(shown?.card[0]?.text.startsWith('Resets Thu 10 Dec at 09:00, in ')).toBe(true)
+})
+
 test('a new process shows the stored reading at once, before any response', async ($, on) => {
   const stored: SevenDayReading = sevenDay({ percentUsed: 37, resetsAt: RESETS, at: at(7, 21, 50) })
   const { clock, redraws } = engine(on, MIDWEEK, stored)
@@ -148,13 +164,32 @@ test('a malformed stored reading is ignored, and the next reading replaces it', 
   expect((await sevenDayShown($))?.texts).toEqual(['7d', '40%'])
 })
 
-test('with nothing stored, the pill stays hidden and looks again a minute after the next drawing', async ($, on) => {
+test('with nothing stored, the pill stays hidden and looks again a minute later, with no drawing', async ($, on) => {
   const { clock, held, redraws } = engine(on, MIDWEEK)
+
+  // The first drawing looks at once and finds nothing: no redraw.
+  await draw($)
+  await clock.settle()
+  expect(redraws).toEqual([])
+
+  // Session B reads the account's first 7-day week and writes it.
+  held.put('sevenDay', sevenDay({ percentUsed: 37, resetsAt: RESETS, at: MIDWEEK + 10 * SEC }))
+  await clock.advance(MIN - 1)
+  expect(redraws).toEqual([])
+  await clock.advance(1)
+  expect(redraws).toEqual([MIDWEEK + MIN])
+  expect((await sevenDayShown($))?.texts).toEqual(['7d', '37%'])
+})
+
+test('a store read that rejects while the session holds nothing looks again a minute later', async ($, on) => {
+  const { clock, held, redraws } = engine(on, MIDWEEK, sevenDay({ percentUsed: 37, resetsAt: RESETS, at: MIDWEEK - 10 * MIN }))
+  held.isReadRefused = true
 
   await draw($)
   await clock.settle()
-  held.put('sevenDay', sevenDay({ percentUsed: 37, resetsAt: RESETS, at: MIDWEEK }))
-  await draw($)
+  expect(redraws).toEqual([])
+
+  held.isReadRefused = false
   await clock.advance(MIN - 1)
   expect(redraws).toEqual([])
   await clock.advance(1)

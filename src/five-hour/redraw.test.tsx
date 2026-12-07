@@ -110,6 +110,23 @@ test("another session's reading shows within a minute in a session left idle", a
   expect(shown?.card[2]).toBe('Read at 12:00')
 })
 
+test("another session's newer reading of another window shows within a minute in a session left idle", async ($, on) => {
+  const { clock, held, redraws } = engine(on, at(12, 0, 20))
+  // This session read 60% of a window that resets at 16:00.
+  await $.session.measure(fiveHourOnly(measured(60, at(16, 0))))
+  expect((await fiveHourShown($))?.texts[1]).toBe('60%')
+
+  // Session B reads 10% of a window that resets at 15:00 and writes it.
+  held.put('fiveHour', fiveHour({ percentUsed: 10, resetsAt: at(15, 0), at: at(12, 0, 30) }))
+  await clock.advance(40 * SEC)
+  expect(redraws).toEqual([])
+  await clock.advance(1)
+  expect(redraws).toEqual([at(12, 1) + 1])
+  const shown = await fiveHourShown($)
+  expect(shown?.texts[1]).toBe('10%')
+  expect(shown?.texts[2]).toBe('· 2h 58m')
+})
+
 test('a new process shows the stored reading at once, before any response', async ($, on) => {
   const stored: FiveHourReading = fiveHour({ percentUsed: 37, resetsAt: RESETS, at: at(11, 50) })
   const { clock, redraws } = engine(on, at(12, 0), stored)
@@ -129,18 +146,65 @@ test('a malformed stored reading is ignored: the pill stays hidden', async ($, o
   expect(await fiveHourShown($)).toBeNull()
 })
 
-test('with nothing stored, the pill stays hidden and looks again a minute after the next drawing', async ($, on) => {
+test('with nothing stored, the pill stays hidden and looks again a minute later, with no drawing', async ($, on) => {
   const { clock, held, redraws } = engine(on, at(12, 0))
 
+  // The first drawing looks at once and finds nothing: no redraw.
   await draw($)
   await clock.settle()
-  held.put('fiveHour', fiveHour({ percentUsed: 37, resetsAt: RESETS, at: at(12, 0) }))
-  await draw($)
+  expect(redraws).toEqual([])
+
+  // Session B reads the account's first 5-hour window and writes it.
+  held.put('fiveHour', fiveHour({ percentUsed: 37, resetsAt: RESETS, at: at(12, 0, 10) }))
   await clock.advance(MIN - 1)
   expect(redraws).toEqual([])
   await clock.advance(1)
   expect(redraws).toEqual([at(12, 1)])
   expect((await fiveHourShown($))?.texts[1]).toBe('37%')
+})
+
+test('a store read that rejects while the session holds nothing looks again a minute later', async ($, on) => {
+  const { clock, held, redraws } = engine(on, at(12, 0), fiveHour({ percentUsed: 37, resetsAt: RESETS, at: at(11, 50) }))
+  held.isReadRefused = true
+
+  await draw($)
+  await clock.settle()
+  expect(redraws).toEqual([])
+
+  held.isReadRefused = false
+  await clock.advance(MIN - 1)
+  expect(redraws).toEqual([])
+  await clock.advance(1)
+  expect(redraws).toEqual([at(12, 1)])
+  expect((await fiveHourShown($))?.texts[1]).toBe('37%')
+})
+
+test('a look that finds nothing as the session ends sets no other', async ($, on) => {
+  quiet(on)
+  const clock = mock.clock(on, { now: at(12, 0) })
+  const redraws: number[] = []
+  on('ui.invalidate', (_, e) => {
+    if (e.event === 'ui.render') redraws.push(clock.now())
+    return { value: undefined }
+  })
+  on('session.end', (_, e) => ({ sessionId: e.sessionId }))
+  // A store with nothing in it that answers each read 30 seconds late.
+  const looks: number[] = []
+  on('store.get', async (_, e) => {
+    if (e.key === 'fiveHour') looks.push(clock.now())
+    await clock.sleep(30 * SEC)
+    return { value: undefined }
+  })
+
+  // The first drawing looks at once; the session ends while the store is read.
+  await draw($)
+  await clock.settle()
+  expect(looks).toEqual([at(12, 0)])
+  await $.session.end({ reason: 'prompt_input_exit', sessionId: 'session-1', resume: { id: 'session-1' } })
+
+  await clock.advance(10 * MIN)
+  expect(looks).toEqual([at(12, 0)])
+  expect(redraws).toEqual([])
 })
 
 test('a store read that rejects leaves the pill as it was', async ($, on) => {

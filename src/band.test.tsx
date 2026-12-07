@@ -68,12 +68,17 @@ test('a pill hides its hover card until the pointer is over it', async ($, on) =
   await ui.unmount()
 })
 
-test('while a survey holds the band, the mod yields to it', async ($, on) => {
-  kept(on, reading())
+/** Stands for Claude Code above the prompt: its survey while one is open, else its own line. */
+function surveyEngine(on: On) {
   on('ui.render', { component: 'AbovePrompt' }, ($, e) => {
     const { Text } = $.ui.resolve(e)
-    return <Text>survey</Text>
+    return <Text>{e.props.hasSurvey ? 'survey' : 'engine'}</Text>
   })
+}
+
+test('while a survey holds the band, the mod yields to it', async ($, on) => {
+  kept(on, reading())
+  surveyEngine(on)
 
   const ui = await $.ui.mount({
     ...BAND,
@@ -81,8 +86,24 @@ test('while a survey holds the band, the mod yields to it', async ($, on) => {
     props: { ...BAND.props, hasSurvey: true },
   })
 
+  expect(await ui.drawn()).toMatchObject({ type: 'Text', children: ['survey'] })
   expect((await ui.find({ type: 'Text' }))?.text).toBe('survey')
+  expect(await ui.find({ type: 'Box', key: 'context' })).toBeUndefined()
   await ui.unmount()
+})
+
+test('once the survey closes, the band is drawn again with its pill', async ($, on) => {
+  kept(on, reading())
+  surveyEngine(on)
+
+  const during = await $.ui.mount({ ...BAND, surface: 'desktop', props: { ...BAND.props, hasSurvey: true } })
+  expect(await during.find({ type: 'Box', key: 'context' })).toBeUndefined()
+  await during.unmount()
+
+  const after = await $.ui.mount({ ...BAND, surface: 'desktop', props: { ...BAND.props, hasSurvey: false } })
+  expect(await after.find({ type: 'Box', key: 'context' })).toBeDefined()
+  expect(elementsOf(await after.drawn(), el => el.props?.key === 'context')).toHaveLength(1)
+  await after.unmount()
 })
 
 test('a narrow window keeps every pill whole: it wraps the row, never the pill', async ($, on) => {

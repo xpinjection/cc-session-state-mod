@@ -304,13 +304,18 @@ test('over a whole session the mod sends nothing, stores only the 5-hour and 7-d
       return { deny: 'not in this test' }
     })
   }
+  // A keep-warm ping, the mod's only model request, is sent only when asked for.
+  on('model.fork', () => {
+    outside.push('model.fork')
+    return { deny: 'no model request in this test' }
+  })
   on('ui.invalidate', () => ({ value: undefined }))
   on('session.measure', (_, e) => ({ changed: e.changed }))
   on('turn.step', async function* (_, e) {
     world.promptCache = promptCache({ expiresAt: 3_000_000 })
     return response(e)
   })
-  mock.clock(on)
+  const clock = mock.clock(on)
   const held = store(on)
   const rows = mock.session(on)
 
@@ -325,6 +330,7 @@ test('over a whole session the mod sends nothing, stores only the 5-hour and 7-d
   await $.session.compact({ trigger: 'manual', messages: [SUMMARY] })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await ui.unmount()
+  await clock.advance(10 * 60_000)
   await $.session.end({ reason: 'prompt_input_exit', sessionId: 'session-1', resume: { id: 'session-1' } })
 
   expect(outside).toEqual([])
@@ -332,9 +338,10 @@ test('over a whole session the mod sends nothing, stores only the 5-hour and 7-d
   expect([...new Set(held.writes.map(write => write.key))].sort()).toEqual(['fiveHour', 'sevenDay'])
   expect(Object.keys(held.value('fiveHour') as object).sort()).toEqual(['at', 'percentUsed', 'resetsAt'])
   expect(Object.keys(held.value('sevenDay') as object).sort()).toEqual(['at', 'percentUsed', 'resetsAt'])
-  // The reading is kept as a notice with no text, never as a row the model reads.
-  const fromMod = rows.appended().filter(row => row.origin.kind === 'plugin')
-  expect(fromMod.filter(row => row.message.type === 'user')).toEqual([])
+  // The readings are kept as values, never as a row of the conversation: no
+  // row from the mod at all, so none the model reads. (The kit does not list
+  // the engine's notices of kept values among the rows.)
+  expect(rows.appended().filter(row => row.origin.kind === 'plugin')).toEqual([])
 })
 
 test('agent.spawn passes on unchanged, whoever starts the agent, the list and the transcript answering or rejecting', async ($, on) => {

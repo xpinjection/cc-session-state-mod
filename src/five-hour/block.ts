@@ -98,11 +98,15 @@ export function armLook($: EngineInterface, ms: number | null) {
         })
 }
 
+/** Set by the session's end, so a look still under way then sets no other. */
+let hasEnded = false
+
 /**
  * The timer's work: takes the store's reading into the session value when it
  * wins, then redraws, which sets the next timer. A store that cannot be read
  * leaves the session value as it was. With no reading anywhere there is
- * nothing to draw: no redraw, and the next drawing sets the next look.
+ * nothing to draw: no redraw, and the look sets the next one itself, a minute
+ * later, so another session's first reading shows within a minute.
  */
 async function look($: EngineInterface) {
   let hasReading = true
@@ -115,6 +119,7 @@ async function look($: EngineInterface) {
     // The pill draws what it has.
   }
   if (hasReading) $.ui.invalidate('ui.render')
+  else if (!hasEnded) armLook($, MINUTE)
 }
 
 export function registerFiveHourBlock(on: On) {
@@ -138,6 +143,7 @@ export function registerFiveHourBlock(on: On) {
   // Every reason a session ends, so this hook stands apart from the cache
   // block's bare one.
   on('session.end', { reason: ['clear', 'resume', 'logout', 'prompt_input_exit', 'other', 'unload'] }, async ($, e, next) => {
+    hasEnded = true
     timer?.cancel()
     timer = undefined
     return next(e)

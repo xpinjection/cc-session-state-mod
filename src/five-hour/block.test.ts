@@ -168,6 +168,20 @@ test('a malformed stored value is written over by the next reading', async ($, o
   expect(held.value('fiveHour')).toEqual({ percentUsed: 40, resetsAt: RESETS, at: NOW })
 })
 
+test('a newer reading of another window still running wins over an older one, in the store, the session value and the pill', async ($, on) => {
+  // Read ten minutes ago: 60% of a window that resets at 16:00.
+  const older = fiveHour({ percentUsed: 60, resetsAt: NOW + 6 * HOUR, at: NOW - 10 * MIN })
+  const { held, values, measure } = session($, on, { fiveHour: older })
+
+  // Read now: 10% of a window that resets at 15:00.
+  await measure(fiveHourOnly(measured(10, NOW + 5 * HOUR)))
+  const newer = { percentUsed: 10, resetsAt: NOW + 5 * HOUR, at: NOW }
+  expect(held.value('fiveHour')).toEqual(newer)
+  expect(held.writes).toEqual([{ key: 'fiveHour', value: newer, ifVersion: 1, isSet: true }])
+  expect(values.map(write => write.value)).toEqual([newer])
+  expect((await fiveHourShown($))?.texts[1]).toBe('10%')
+})
+
 test("a reading of the next window replaces a reset one, in the store and the session's", async ($, on) => {
   const { held, measure } = session($, on, { fiveHour: fiveHour({ percentUsed: 95, resetsAt: NOW - MIN, at: NOW - 2 * MIN }) })
 

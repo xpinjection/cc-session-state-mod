@@ -51,17 +51,73 @@ test('when the main conversation starts another agent, 3 becomes 4 · 1 active',
   expect((await subagentsShown($))?.texts).toEqual(['4', '· 1 active'])
 })
 
+test('when the main conversation starts its first agent, the hidden pill shows 1 · 1 active', async ($, on) => {
+  const session = subagentsSession($, on, [textRow('user', 'Look around.')], NOW)
+  await session.draw()
+  await session.advance(0)
+  expect(await subagentsShown($)).toBeNull()
+  expect(session.redraws).toEqual([])
+
+  // Listed at once; its launch row has not reached the transcript yet.
+  session.held.list = [listedAgent({ id: 'a1', startTime: NOW })]
+  await session.spawn(spawnOf('a1'))
+  await session.advance(SEC)
+
+  expect(session.redraws).toEqual([NOW + SEC])
+  expect((await subagentsShown($))?.texts).toEqual(['1', '· 1 active'])
+})
+
+test('an agent started from the main conversation with no Agent call counts while Claude Code lists it', async ($, on) => {
+  const session = subagentsSession($, on, [textRow('user', 'Look around.')], NOW)
+  await session.draw()
+  await session.advance(0)
+  expect(await subagentsShown($)).toBeNull()
+
+  // A plugin starts it: listed, and no Agent call ever reaches the transcript.
+  session.held.list = [listedAgent({ id: 'p1', description: 'A task of a plugin', startTime: NOW })]
+  await session.spawn(spawnOf('p1', { description: 'A task of a plugin' }))
+  await session.advance(SEC)
+  expect(session.redraws).toEqual([NOW + SEC])
+  expect((await subagentsShown($))?.texts).toEqual(['1', '· 1 active'])
+
+  session.held.list = []
+  await session.advance(5 * SEC)
+  expect(session.held.rows.flatMap(row => row.toolUses)).toEqual([])
+  expect(await subagentsShown($)).toBeNull()
+})
+
 test('when that agent ends, 4 · 1 active becomes 4', async ($, on) => {
   const session = subagentsSession($, on, [...ranAndEnded('a1', 'a2', 'a3'), launchRow('a4')], NOW)
   session.held.list = [listedAgent({ id: 'a4', startTime: NOW - 10 * SEC })]
   await session.draw()
   await session.advance(0)
   expect((await subagentsShown($))?.texts).toEqual(['4', '· 1 active'])
+  expect(session.redraws).toEqual([NOW])
 
+  // Two seconds on, its last turn ends: a redraw at once.
+  await session.advance(2 * SEC)
   session.held.list = [listedAgent({ id: 'a4', status: 'completed', startTime: NOW - 10 * SEC, tokenCount: 41_000 })]
   await session.agentTurn('a4')
   await session.advance(0)
 
+  expect(session.redraws).toEqual([NOW, NOW + 2 * SEC])
+  expect((await subagentsShown($))?.texts).toEqual(['4'])
+})
+
+test('when the list shows that agent stopped, with no turn ending, the next 5-second tick turns 4 · 1 active into 4', async ($, on) => {
+  const session = subagentsSession($, on, [...ranAndEnded('a1', 'a2', 'a3'), launchRow('a4')], NOW)
+  session.held.list = [listedAgent({ id: 'a4', startTime: NOW - 10 * SEC })]
+  await session.draw()
+  await session.advance(0)
+  expect((await subagentsShown($))?.texts).toEqual(['4', '· 1 active'])
+  expect(session.redraws).toEqual([NOW])
+
+  session.held.list = [listedAgent({ id: 'a4', status: 'killed', startTime: NOW - 10 * SEC, tokenCount: 41_000 })]
+  await session.advance(5 * SEC - 1)
+  expect(session.redraws).toEqual([NOW])
+  await session.advance(1)
+
+  expect(session.redraws).toEqual([NOW, NOW + 5 * SEC])
   expect((await subagentsShown($))?.texts).toEqual(['4'])
 })
 

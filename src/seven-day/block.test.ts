@@ -6,7 +6,7 @@ import type { On, SessionMeasureInput, UsageUnit } from 'claude-code'
 import { expect, mock, test, type Engine } from 'claude-code/testing'
 
 import type { SevenDayReading } from '../../types'
-import { measured, measuredWeek, quiet, sevenDay, store, type StoreStandIn } from '../testkit'
+import { measured, measuredWeek, quiet, sevenDay, sevenDayShown, store, type StoreStandIn } from '../testkit'
 
 const DAY = 86_400_000
 const HOUR = 3_600_000
@@ -183,6 +183,21 @@ test('a malformed stored value is written over by the next reading', async ($, o
 
   await measure(measuredWeek(40, RESETS))
   expect(held.value('sevenDay')).toEqual({ percentUsed: 40, resetsAt: RESETS, at: NOW })
+})
+
+test('a newer reading of another week still running wins over an older one, in the store, the session value and the pill', async ($, on) => {
+  // Read ten minutes ago: 60% of a week that resets on Friday at 10:00.
+  const older = ofWeek({ percentUsed: 60, at: NOW - 10 * MIN })
+  const { held, values, measure } = session($, on, { sevenDay: older })
+
+  // Read now: 10% of a week that resets on Thursday at 09:00.
+  const thursday = new Date(2026, 11, 10, 9, 0).getTime()
+  await measure(measuredWeek(10, thursday))
+  const newer = { percentUsed: 10, resetsAt: thursday, at: NOW }
+  expect(held.value('sevenDay')).toEqual(newer)
+  expect(held.writes).toEqual([{ key: 'sevenDay', value: newer, ifVersion: 1, isSet: true }])
+  expect(values.map(write => write.value)).toEqual([newer])
+  expect((await sevenDayShown($))?.texts).toEqual(['7d', '10%'])
 })
 
 test("a reading of the next week replaces a reset one, in the store and the session's", async ($, on) => {

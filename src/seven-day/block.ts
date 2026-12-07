@@ -83,7 +83,8 @@ export function armLook($: EngineInterface, ms: number | null) {
  * The timer's work: takes the store's reading into the session value when it
  * wins, then redraws, which sets the next timer. A store that cannot be read
  * leaves the session value as it was. With no reading anywhere there is
- * nothing to draw: no redraw, and the next drawing sets the next look.
+ * nothing to draw: no redraw, and the look sets the next one itself, a minute
+ * later, so another session's first reading shows within a minute.
  */
 async function look($: EngineInterface) {
   let hasReading = true
@@ -95,7 +96,10 @@ async function look($: EngineInterface) {
   } catch {
     // The pill draws what it has.
   }
-  if (!hasReading) return
+  if (!hasReading) {
+    armLook($, MINUTE)
+    return
+  }
   try {
     $.ui.invalidate('ui.render')
   } catch {
@@ -109,7 +113,9 @@ export function registerSevenDayBlock(on: On) {
   // names every usage unit, so it matches every measurement while standing
   // apart from the five-hour block's bare hook. The event passes on first and
   // resolves as it did, whatever happens after. No session.end hook: a pending
-  // timer at most makes one guarded store read and a redraw as the process ends.
+  // timer at most makes one guarded store read and a redraw as the process ends,
+  // and a look that finds no reading after the end sets another a minute later,
+  // one read of the local store a minute until the process exits.
   on('session.measure', { changed: ['context', 'rateLimits', 'cost', 'promptCache'] }, async ($, e, next) => {
     const result = await next(e)
     try {

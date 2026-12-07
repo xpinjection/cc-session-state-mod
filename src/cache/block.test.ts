@@ -433,17 +433,37 @@ test('a compaction another mod starts counts too', async ($, on) => {
   expect((await cacheShown($))?.text).toBe('compacted')
 })
 
-test('a compaction with nothing kept writes nothing', async ($, on) => {
-  const now = world({ promptCache: promptCache() })
-  setup($, on, now)
+test('a compaction with nothing kept writes nothing, and shows compacted at the next minute once the figures say so', async ($, on) => {
+  // 60 min 30 s left: the pill's next minute is 30 s away.
+  const now = world({ promptCache: promptCache({ expiresAt: 3_630_000 }) })
+  cacheEngine(on, now)
+  const clock = mock.clock(on)
+  requests($, on, now)
   compactions(on)
   const writes = writesOf(on)
+  const redraws: number[] = []
+  on('ui.invalidate', (_, e) => {
+    if (e.event === 'ui.render') redraws.push(clock.now())
+    return { value: undefined }
+  })
 
   await $.session.start(START)
   await $.session.compact({ trigger: 'manual', messages: [SUMMARY] })
 
   expect(writes).toEqual([])
   expect((await cacheShown($))?.text).toBe('60 min')
+
+  // About ten seconds on, Claude Code drops the tokens to write again, and
+  // raises no measurement for it.
+  await clock.advance(10_000)
+  now.promptCache = { isWarm: true, expiresAt: 3_630_000, ttl: '1h' }
+  expect(redraws).toEqual([])
+
+  await clock.advance(20_001)
+  expect(redraws).toEqual([30_001])
+  const shown = await cacheShown($)
+  expect(shown?.text).toBe('compacted')
+  expect(shown?.isDim).toBe(true)
 })
 
 test("a subagent's, a precomputed or a skipped compaction changes nothing", async ($, on) => {
