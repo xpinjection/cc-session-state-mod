@@ -31,7 +31,7 @@ None.
 
 ## Impact
 
-- Code: `src/cache/warm.ts`: the press takes one of the three lengths in place of the fixed `WINDOW`. `src/cache/view.ts` draws the three buttons and the restart line, and `src/cache/pill.tsx` hands the presses in. `src/band.tsx`: a hover card line holds several buttons, drawn in a row. `types/index.d.ts` is unchanged: a window's length is its `until` less its `armedAt`. The README names the lengths and the restart.
+- Code: `src/cache/warm.ts`: the press takes one of the three lengths in place of the fixed `WINDOW`. `src/cache/view.ts` draws the three buttons and the restart line, and `src/cache/pill.tsx` hands the presses in. `src/band.tsx` is unchanged: a hover card line already holds several buttons since `page-subagents-card`. `types/index.d.ts` is unchanged: a window's length is its `until` less its `armedAt`. The README names the lengths and the restart.
 - API: nothing new.
 - Cost: at most 3, 5 and 10 pings for the three lengths. Each restart starts a new window, so a person who leaves several times a day can send more than one window's worth.
 - Order: this change restates requirements that `add-cache-keep-warm` adds to `cache-block`, so `add-cache-keep-warm` is applied and archived first, as this change's text assumes.

@@ -46,3 +46,4 @@ None.
   - `adapt-limit-pills-to-account` edits the same pills' looks, and rewrites "Reading shared among the mod's sessions" in full.
   - `adapt-cache-pill-to-settings` is to add the cleared-tool-results wording to "Compacted" on top of this change's text.
   - Apply this change first, so the other two build on it.
+  - `page-subagents-card` (archived in 1070472) made a card line's `button` a list, `buttons`, and put a sign before each agent's time (`● 2 min`, `✓ 8 s`). The subagents tests this change adds read `buttons` and expect the signed times.

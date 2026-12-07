@@ -7,7 +7,7 @@ Each agent's line in the card SHALL give its type, its model by the band's model
 
 #### Scenario: Active agent
 - **WHEN** an `Explore` agent on `claude-haiku-5-5` has run for 2 minutes 10 seconds, uses 38,000 tokens of a 200,000-token window, was given `Find the agent API` and reports `Reading the types`
-- **THEN** its line reads `Explore · Haiku 5.5 · 2 min · 38k (19%)`, with `Find the agent API` and `Reading the types` dim under it
+- **THEN** its line reads `Explore · Haiku 5.5 · ● 2 min · 38k (19%)`, with `Find the agent API` and `Reading the types` dim under it
 
 #### Scenario: Label repeats the description
 - **WHEN** an active agent's progress label is its task's description
@@ -15,7 +15,7 @@ Each agent's line in the card SHALL give its type, its model by the band's model
 
 #### Scenario: Ended agent
 - **WHEN** a `web-fetch` agent on `claude-haiku-5-5` took 61 seconds and its last request reached 64,655 tokens
-- **THEN** its line reads `web-fetch · Haiku 5.5 · took 1 min · 64.7k`, with its task's description dim under it
+- **THEN** its line reads `web-fetch · Haiku 5.5 · ✓ 1 min · 64.7k`, with its task's description dim under it
 
 #### Scenario: Model on a cloud provider
 - **WHEN** an `Explore` agent runs on `us.anthropic.claude-haiku-4-5-20251001-v1:0`

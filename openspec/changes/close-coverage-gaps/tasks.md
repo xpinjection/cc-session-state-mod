@@ -23,7 +23,7 @@ If a new test in groups 2 to 4 fails, stop and bring the failure to the person (
   - expect a redraw and the pill reading `compacted`, dimmed.
 
   Verify it passes and covers cache-block "Compaction with nothing kept"
-- [ ] 2.3 Check that a subagents test asserts the corrected "Agent no longer listed": an ended agent the running process started, no longer listed, keeps its button (`src/subagents/pill.test.tsx:180`, `src/subagents/redraw.test.tsx:80`). Check that no test asserts the old reading. Verify by reading those tests, and add the assertion if neither makes it
+- [ ] 2.3 Check that a subagents test asserts the corrected "Agent no longer listed": an ended agent the running process started, no longer listed, keeps its button (`src/subagents/pill.test.tsx:203`, `src/subagents/redraw.test.tsx:80`, each reading the line's `buttons`). Check that no test asserts the old reading. Verify by reading those tests, and add the assertion if neither makes it
 
 ## 3. Observe-only and subagents tests (B1 to B4)
 

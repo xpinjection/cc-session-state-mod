@@ -50,5 +50,5 @@ None.
   - Tests sit beside each file.
 - No new hook, `$` call or kept field: the `cache off` state reads the kept value's `cached`, which is already what the last main-thread request read and wrote.
 - Data: nothing new kept, nothing new in the store.
-- Dependencies: written against the cache block as `add-cache-keep-warm` left it (archived in 8ee154c). `add-keep-warm-lengths`, still open, edits the same view; apply one after the other. Its "Compacted" delta is written on top of `close-coverage-gaps`'s text for that requirement, so apply and archive `close-coverage-gaps` first.
+- Dependencies: written against the cache block as `add-cache-keep-warm` left it (archived in 8ee154c). `add-keep-warm-lengths`, still open, edits the same view; apply one after the other. Its "Compacted" delta is written on top of `close-coverage-gaps`'s text for that requirement, so apply and archive `close-coverage-gaps` first. Its subagents-block "Agent line" delta is written on top of `page-subagents-card` (archived in 1070472), keeping that change's time signs (`●`, `✓`).
 - Risk: what Claude Code reports with caching off has not been watched. That covers whether a request then reads and writes 0, what `promptCache` holds, and the per-model variables after a switch. The first task's probe settles it, and the design gives a fallback.

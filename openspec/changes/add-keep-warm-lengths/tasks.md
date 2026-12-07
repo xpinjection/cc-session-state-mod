@@ -2,7 +2,7 @@
 
 ## 1. Several buttons on one card line
 
-- [ ] 1.1 Load the `plugin-authoring` skill. In `src/band.tsx`, replace `CardLine.button` with `buttons`, a list drawn in a row after the line's text, in order; make the subagents pill's `open` a list of one; and make `src/testkit.ts`'s `ShownLine` read every Button of a drawn line, in order, as `buttons`. Verify `src/band.test.tsx` covers a line with no button, one, and three (keys and order kept), the subagents tests pass reading `buttons`, and `claude plugin validate .` passes
+- [ ] 1.1 Load the `plugin-authoring` skill. `page-subagents-card` already replaced `CardLine.button` with `buttons` and moved the subagents pill, the cache card and `src/testkit.ts`'s `ShownLine` to it. Extend `src/band.test.tsx`'s card line test with a line of three buttons. Verify it covers a line with no button, one, two and three (keys and order kept), and that `claude plugin validate .` passes
 
 ## 2. Lengths and the press
 

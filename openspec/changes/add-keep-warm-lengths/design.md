@@ -8,7 +8,7 @@ What the length touches today:
 
 - `src/cache/warm.ts`: `WINDOW` (8 hours), `armed(now, sessionId)` setting `until = now + WINDOW`, and `pressKeepWarm($)`, which writes a new window whatever is held and resets `pingedFor`.
 - `src/cache/view.ts`: the button line (`keep warm 8h`, key `warm`), drawn only while warming is not `on` and `canKeepWarm` holds; while `on`, the `Warming until ...` line with `stop` (key `warm-stop`) and the dim pings line. `WarmActions.keepWarm` takes no argument.
-- `src/band.tsx`: `CardLine` holds at most one `button`, drawn at the line's end. The subagents pill's `open` uses it, and `src/testkit.ts`'s `ShownLine` reads one Button per drawn line.
+- `src/band.tsx`: since `page-subagents-card` (archived in 1070472), a `CardLine` holds a list of `buttons`, drawn together at the line's end a cell apart, in order; a `null` keeps a button's room empty. The cache card's `keep warm 8h` and `stop` and the subagents pill's `open` are lists of one, and `src/testkit.ts`'s `ShownLine` reads every Button of a drawn line as `buttons`.
 - The `Warming` value holds `armedAt` and `until` as absolute times, so a window of any length is already well formed (`asWarming` checks `until > armedAt`), and every check before a ping reads `until`, never a length.
 
 ## Goals / Non-Goals
@@ -58,7 +58,7 @@ A restart's new window has a new `armedAt`, which the block already uses to tell
 
 ### Several buttons on one card line
 
-`CardLine.button` becomes `buttons`: a list, drawn in a row after the line's text, in order. A line with none draws its text alone, as today. The subagents pill's `open` becomes a list of one, and `src/testkit.ts`'s `ShownLine` reads every Button of a drawn line, in order.
+Card lines already hold a list of `buttons`: `page-subagents-card` made that change for its page line's `newer` and `older`, as this design first planned it. The idle line and the restart line put their three length buttons in that list, in order. What is left here is a band test with three buttons on one line.
 
 Alternatives considered:
 
@@ -83,7 +83,7 @@ The dim pings line stays under the line it details, as every dim line in the ban
 - [The ping out at a restart goes uncounted] → Accepted: the card counts the new window's pings; the cache was renewed all the same.
 - [Two windows armed in the same millisecond share an `armedAt`, so a ping's result would apply to the second] → Only a test with a frozen clock reaches it; restart tests advance the clock first.
 - [Four buttons on the card while warming widen it] → The labels are two characters each; checked in the app (tasks).
-- [Changing `CardLine` touches the subagents pill and its tests] → Mechanical: one button becomes a list of one; the subagents tests read `buttons`.
+- [Changing `CardLine` touches the subagents pill and its tests] → Done by `page-subagents-card`. Code that reads a line's buttons handles a `null` entry, the empty room that change added.
 
 ## Migration Plan
 
