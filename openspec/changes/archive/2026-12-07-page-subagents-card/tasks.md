@@ -34,7 +34,7 @@
 ## 5. Check in the app
 
 - [x] 5.1 Run `claude plugin validate .`, `claude plugin test .` and `npx -p typescript tsc -p .`, and verify all three pass, with only the two expected warnings from `validate`
-- [ ] 5.2 In the desktop app, with more than ten subagents in a session, walk through:
+- [x] 5.2 In the desktop app, with more than ten subagents in a session, walk through:
   - each agent's line and its `open` button on one row, an active agent's too;
   - the card's width in a wide window and in a narrow one with every pill shown;
   - `older` and `newer` turning pages while the pointer stays on the card;

@@ -12,7 +12,7 @@ See proposal.md for why, and the subagents-block delta for what changes.
 
 ## Findings
 
-From the API types of Claude Code 2.1.335 (`claude-code.d.ts`), not yet seen in the app:
+The in-app walk-through (task 5.2, 2026-12-07) passed, with the button spacing below fixed on the way. Before it, from the API types of Claude Code 2.1.335 (`claude-code.d.ts`):
 
 - A `Box` scrolls only sideways: `overflow` takes `visible` or `hidden`, `overflowX` takes `scroll`, and there is no `maxHeight` or vertical scroll. Only a `Pane` body and the `AbovePrompt` band scroll up and down, and a hover card, drawn `position: "absolute"`, takes no room in the band's layout. So a card cannot scroll its lines.
 - `Button` has no disabled state. A page with no page before it has no `newer` button, rather than a dimmed one.

@@ -65,6 +65,8 @@ npx -p typescript tsc -p .       # type-check; TypeScript is not installed globa
 - A test's own hooks make no calls on `$`: a test hook's `$.store.get` is refused, since the test file's scan lists no calls. Drive the store through the plugin's own calls, as `src/testkit.test.ts` does (add-five-hour-block).
 - A pill that makes a new `$` call while drawing breaks every band test whose stand-in does not answer it: read the cheap values first and return early while hidden.
 - Read a `turn.step` stream's result as the generator's return value (`resultOf`); `stream.result` came back undefined. A test's `$.command.run` takes the full input, `origin` and `presentation` included (`slash`).
+- Each test loads the plugin anew, its module variables included, and the test file's own imports are a copy of their own: a test cannot reach the plugin's module state or reload it within the test (page-subagents-card).
+- A test's `$.ui.invalidate` never throws, even when its hook answers a deny or throws, so a `catch` around it cannot be reached from a test (page-subagents-card).
 
 ### Desktop app behaviour
 
@@ -102,6 +104,7 @@ Seen in the app (Claude Code 2.1.335). The change named at the end of each line 
 - `turn.step`'s `usage` splits a response's cache writes by lifetime (`ephemeral_5m_input_tokens`, `ephemeral_1h_input_tokens`); every main-thread request wrote with the 1-hour lifetime (add-cache-keep-warm).
 - A `command.run` hook on `{ command: /./ }` heard `/compact` but not the model picker's `/model` (add-cache-keep-warm).
 - The desktop draws a `Button` natively, `plain` or not, taller than a line of text: in a column of `Text` lines with no spacing it overlaps the line above. The hover card gives a line with a button `marginY: 'xs'` (add-cache-keep-warm).
+- Two `Button`s in a row Box with no gap drew nearly touching, though the types say a desktop spaces them `xs` apart. The hover card gives a line's buttons a `columnGap` of one cell (page-subagents-card).
 
 ### Probes and diagnosis
 
