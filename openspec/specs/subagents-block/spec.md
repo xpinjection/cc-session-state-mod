@@ -36,6 +36,10 @@ The pill SHALL be hidden while no agent counts for the main conversation.
 - **WHEN** the main conversation starts its first subagent
 - **THEN** the subagents pill appears and shows `1 · 1 active`
 
+#### Scenario: First agent with no Agent call
+- **WHEN** the session's first agent is one a command runs in, forked from the main conversation, with no Agent call
+- **THEN** the subagents pill appears once Claude Code lists that agent, and shows `1 · 1 active`
+
 ### Requirement: Agents that count
 The pill SHALL count each agent the main conversation started: each Agent call in the main conversation's transcript that started an agent, and, while Claude Code lists it, an agent started from the main conversation with no Agent call, such as a plugin's or a command's. Teammates, agents started by another agent and a workflow's agents SHALL NOT count.
 
@@ -54,6 +58,14 @@ The pill SHALL count each agent the main conversation started: each Agent call i
 #### Scenario: Agent with no Agent call
 - **WHEN** a plugin starts a subagent from the main conversation
 - **THEN** it counts while Claude Code lists it
+
+#### Scenario: Command's forked agent
+- **WHEN** a command runs in an agent forked from the main conversation
+- **THEN** that agent counts while Claude Code lists it
+
+#### Scenario: Teammate started by an Agent call
+- **WHEN** an Agent call in the main conversation starts a teammate
+- **THEN** the teammate does not count, while it runs or between its turns
 
 ### Requirement: Count and active agents
 The pill SHALL show a robot icon and the number of agents that count. While one or more of them are active, it SHALL add the number active, as `7 · 2 active`. An agent SHALL be active while it waits to start, runs a turn, or is held waiting on work of its own.
@@ -208,7 +220,7 @@ The line of each agent started in the running Claude Code process SHALL hold a s
 - **THEN** its line in the card still holds its button
 
 ### Requirement: Updates as agents start and end
-The pill SHALL update when an agent that counts starts and when one ends, and every 5 seconds while one is active, so the time and the context size in its card follow.
+The pill SHALL update when an agent that counts starts and when one ends, when Claude Code stops listing an agent that counts only while listed, and every 5 seconds while one is active, so the time and the context size in its card follow.
 
 #### Scenario: Agent starts
 - **WHEN** the pill shows `3` and the main conversation starts another subagent
@@ -217,6 +229,14 @@ The pill SHALL update when an agent that counts starts and when one ends, and ev
 #### Scenario: Agent ends
 - **WHEN** the pill shows `4 · 1 active` and that agent ends
 - **THEN** the pill shows `4`
+
+#### Scenario: Agent with no Agent call ends
+- **WHEN** the pill shows `1 · 1 active` for an agent a plugin started from the main conversation, and that agent ends while the session is idle
+- **THEN** the pill shows `1`
+
+#### Scenario: Agent with no Agent call leaves the list
+- **WHEN** the pill shows `2`, and Claude Code stops listing one of those agents, an ended one with no Agent call
+- **THEN** the pill shows `1`
 
 #### Scenario: Time passes
 - **WHEN** an active agent's line reads `55 s` and 5 seconds pass
