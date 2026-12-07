@@ -159,7 +159,7 @@ test('the switches make transcript reads and the agent list reject', async ($, o
 })
 
 // The fork stand-in, driven by the cache block's own pings: a press on the
-// cache card's `keep warm 8h` while the cache is near its expiry pings at once.
+// cache card's `8h` while the cache is near its expiry pings at once.
 
 /** A session near its cache's expiry, with a replied conversation kept, and the fork stand-in. */
 function nearExpiry(on: On) {
@@ -183,27 +183,27 @@ test('the fork stand-in answers each call with the next queued answer, then its 
   const { clock, fork } = nearExpiry(on)
   fork.queue = [{ kind: 'api-error', status: 529 }]
 
-  await pressCard($, 'warm')
+  await pressCard($, 'warm-8h')
   await clock.settle()
   expect(fork.calls).toHaveLength(1)
   // The 529 is retried a minute later and gets the default: answered, reading 741,000.
   await clock.advance(60_000)
   expect(fork.calls).toHaveLength(2)
   expect(fork.calls.every(call => typeof call.prompt === 'string' && call.effort === undefined)).toBe(true)
-  expect((await cacheShown($))?.card.at(-1)).toBe('1 ping read 741k')
+  expect((await cacheShown($))?.card.slice(-2)).toEqual(['1 ping read 741k', 'Restart from now'])
 })
 
 test('a fork that read the cache moves the expiry as Claude Code does; one that read nothing does not', async ($, on) => {
   const { world, clock, fork } = nearExpiry(on)
   await clock.set(60_000)
-  await pressCard($, 'warm')
+  await pressCard($, 'warm-8h')
   await clock.settle()
   expect(world.promptCache?.expiresAt).toBe(60_000 + HOUR)
 
   await pressCard($, 'warm-stop')
   world.promptCache = promptCache({ expiresAt: 5 * 60_000 })
   fork.answer = { kind: 'answered', read: 0, write: 741_000 }
-  await pressCard($, 'warm')
+  await pressCard($, 'warm-8h')
   await clock.settle()
   expect(world.promptCache?.expiresAt).toBe(5 * 60_000)
   expect((await cacheShown($))?.card.at(-1)).toBe('Warming stopped: the cache was already gone')
@@ -213,10 +213,10 @@ test('the fork stand-in holds calls until released, and a reject answer makes th
   const { clock, fork } = nearExpiry(on)
   fork.isHeld = true
   fork.answer = { kind: 'reject' }
-  await pressCard($, 'warm')
+  await pressCard($, 'warm-8h')
   await clock.advance(30_000)
   expect(fork.calls).toHaveLength(1)
-  expect((await cacheShown($))?.card.at(-1)).toBe('No ping yet')
+  expect((await cacheShown($))?.card.slice(-2)).toEqual(['No ping yet', 'Restart from now'])
 
   fork.release()
   await clock.settle()
@@ -226,9 +226,9 @@ test('the fork stand-in holds calls until released, and a reject answer makes th
 test('the fork stand-in gives an empty reply and nothing to fork as Claude Code does', async ($, on) => {
   const { clock, fork } = nearExpiry(on)
   fork.queue = [{ kind: 'empty-reply', read: 741_000, write: 0 }, { kind: 'nothing-to-fork' }]
-  await pressCard($, 'warm')
+  await pressCard($, 'warm-8h')
   await clock.settle()
-  expect((await cacheShown($))?.card.at(-1)).toBe('1 ping read 741k')
+  expect((await cacheShown($))?.card.slice(-2)).toEqual(['1 ping read 741k', 'Restart from now'])
   // The empty reply renewed the cache: the next ping is due 10 minutes before the new expiry.
   await clock.set(50 * 60_000)
   expect(fork.calls).toHaveLength(2)

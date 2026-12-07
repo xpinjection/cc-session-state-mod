@@ -607,7 +607,7 @@ function warmable(on: On) {
   return { world, clock, fork, outside, rows: mock.session(on) }
 }
 
-test('a press on keep warm 8h sends nothing until a ping is due, and neither adds anything the model reads', async ($, on) => {
+test('a press on 8h sends nothing until a ping is due, and neither adds anything the model reads', async ($, on) => {
   const { clock, fork, outside, rows } = warmable(on)
 
   // Drawn again and not pressed: nothing happens beyond the drawing.
@@ -617,7 +617,7 @@ test('a press on keep warm 8h sends nothing until a ping is due, and neither add
   await clock.advance(39 * 60_000)
   expect(fork.calls).toEqual([])
 
-  await ui.press({ key: 'warm' })
+  await ui.press({ key: 'warm-8h' })
   await ui.unmount()
   expect(fork.calls).toEqual([])
   expect(rows.appended()).toEqual([])
@@ -629,11 +629,27 @@ test('a press on keep warm 8h sends nothing until a ping is due, and neither add
   expect(rows.appended()).toEqual([])
 })
 
+test('work that goes on after the press: a press on 2h sends pings only within the 2 hours, none after its end', async ($, on) => {
+  const { clock, fork, outside, rows } = warmable(on)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.drawn()
+  await ui.press({ key: 'warm-2h' })
+  await ui.unmount()
+
+  // Pings 10 minutes before each expiry, at 40 and 90 minutes; the next would fall at 140, after the 120 the window lasts.
+  await clock.set(2 * 3_600_000)
+  expect(fork.calls).toHaveLength(2)
+  await clock.advance(8 * 3_600_000)
+  expect(fork.calls).toHaveLength(2)
+  expect(outside).toEqual([])
+  expect(rows.appended()).toEqual([])
+})
+
 test('pings stop with stop: none goes out after it', async ($, on) => {
   const { clock, fork } = warmable(on)
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await ui.drawn()
-  await ui.press({ key: 'warm' })
+  await ui.press({ key: 'warm-8h' })
   await clock.set(3_000_000 - 10 * 60_000)
   expect(fork.calls).toHaveLength(1)
   await ui.drawn()
@@ -653,7 +669,7 @@ test("while warming, the cache block's hooks still resolve to what the engine be
   })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await ui.drawn()
-  await ui.press({ key: 'warm' })
+  await ui.press({ key: 'warm-8h' })
   await ui.unmount()
 
   const measure: SessionMeasureInput = { context: { window: 1_000_000 }, rateLimits: [], promptCache: world.promptCache, changed: ['promptCache'] }

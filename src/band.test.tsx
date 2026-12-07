@@ -266,6 +266,14 @@ test("a card line's buttons are drawn dim, in order and a cell apart at the end 
         },
         { text: 'No buttons', buttons: [] },
         { text: 'Last page', buttons: [{ key: 'page:newer', label: 'newer', onPress: () => undefined }, null] },
+        {
+          text: 'Three lengths',
+          buttons: [
+            { key: 'len:2', label: '2h', onPress: () => undefined },
+            { key: 'len:4', label: '4h', onPress: () => undefined },
+            { key: 'len:8', label: '8h', onPress: () => undefined },
+          ],
+        },
       ],
     })
   })
@@ -276,8 +284,8 @@ test("a card line's buttons are drawn dim, in order and a cell apart at the end 
   const lines = (card?.children ?? []) as { type?: string; props?: Record<string, unknown>; children?: unknown[] }[]
 
   // A line with no button, or an empty list, is its Text alone.
-  expect(lines.map(line => line.type)).toEqual(['Text', 'Box', 'Text', 'Box', 'Text', 'Box'])
-  for (const row of [lines[1], lines[3]]) {
+  expect(lines.map(line => line.type)).toEqual(['Text', 'Box', 'Text', 'Box', 'Text', 'Box', 'Box'])
+  for (const row of [lines[1], lines[3], lines[6]]) {
     expect(row?.props).toMatchObject({
       flexDirection: 'row',
       alignItems: 'center',
@@ -306,7 +314,19 @@ test("a card line's buttons are drawn dim, in order and a cell apart at the end 
       ],
     }),
   ])
-  for (const row of [lines[1], lines[3], lines[5]]) buttonRow(((row?.children?.[1] as { props?: Record<string, unknown> })?.props) ?? {})
+  // Three buttons on one line keep their keys and their order.
+  expect(lines[6]?.children).toEqual([
+    expect.objectContaining({ type: 'Text', children: ['Three lengths'] }),
+    expect.objectContaining({
+      type: 'Box',
+      children: [
+        expect.objectContaining({ type: 'Button', props: expect.objectContaining({ key: 'len:2', label: '2h', dimColor: true }) }),
+        expect.objectContaining({ type: 'Button', props: expect.objectContaining({ key: 'len:4', label: '4h', dimColor: true }) }),
+        expect.objectContaining({ type: 'Button', props: expect.objectContaining({ key: 'len:8', label: '8h', dimColor: true }) }),
+      ],
+    }),
+  ])
+  for (const row of [lines[1], lines[3], lines[5], lines[6]]) buttonRow(((row?.children?.[1] as { props?: Record<string, unknown> })?.props) ?? {})
   // A null keeps a button's room empty after the buttons before it.
   expect(lines[5]?.children?.[1]).toEqual(
     expect.objectContaining({

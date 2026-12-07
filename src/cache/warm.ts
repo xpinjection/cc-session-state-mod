@@ -1,8 +1,8 @@
-// Keeping a 1-hour prompt cache warm while the person is away: the 8-hour
-// window a press on the cache pill's card arms, its one ping timer, the ping
-// (a tool-less fork of the main thread's last request, which reads the
-// conversation from the cache and so renews it) and the judgement of what a
-// ping read. The pure parts decide; the rest reads the engine and acts. The
+// Keeping a 1-hour prompt cache warm while the person is away: the 2-, 4- or
+// 8-hour window a press on the cache pill's card arms, its one ping timer,
+// the ping (a tool-less fork of the main thread's last request, which reads
+// the conversation from the cache and so renews it) and the judgement of what
+// a ping read. The pure parts decide; the rest reads the engine and acts. The
 // idea comes from the cache-tax mod (karanb192/cache-tax, MIT).
 import type { EngineInterface, ModelForkResult, SessionPromptCache, Timer } from 'claude-code'
 
@@ -14,8 +14,12 @@ const WARMING = { plugin: 'session-state', key: 'warming' } as const
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 
-/** How long a press keeps the cache warm. */
-export const WINDOW = 8 * HOUR
+/**
+ * How long a press can keep the cache warm, in order: the card's `2h`, `4h`
+ * and `8h`. Two hours is the shortest, since with no press the cache already
+ * lasts up to an hour; eight the longest, at most 10 pings.
+ */
+export const LENGTHS: readonly number[] = [2 * HOUR, 4 * HOUR, 8 * HOUR]
 
 /** How long before the expiry a ping goes out: the pill's own warning threshold for a 1-hour cache. */
 export const THRESHOLD = 10 * MINUTE
@@ -102,9 +106,9 @@ export async function holdWarming($: EngineInterface, value: Warming | null) {
   await $.state.set(WARMING, value)
 }
 
-/** A window that has just been armed at `now`. */
-export function armed(now: number, sessionId: string): WarmingOn {
-  return { state: 'on', armedAt: now, until: now + WINDOW, pings: 0, read: 0, retries: 0, retryAt: null, sessionId }
+/** A window of `length` that has just been armed at `now`. */
+export function armed(now: number, sessionId: string, length: number): WarmingOn {
+  return { state: 'on', armedAt: now, until: now + length, pings: 0, read: 0, retries: 0, retryAt: null, sessionId }
 }
 
 /** The window stopped for `reason`; `status` for a failed ping. */
@@ -336,13 +340,16 @@ async function replaceWarming($: EngineInterface, expected: WarmingOn, value: Wa
  * due at once, sent again and again until the cache expires: that window
  * sends no further ping in this process (isLive), as after a stop that could
  * not be written. A warm one needs no stop: `pingedFor` keeps its expiry from
- * being pinged twice.
+ * being pinged twice. Neither does a window no longer held (a restart, a stop
+ * or an end meanwhile), which sends nothing anyway: it leaves the one stopped
+ * slot to the window held, whose stop may not have been written.
  */
 async function ping($: EngineInterface, warming: WarmingOn) {
   if (isPinging) return
   isPinging = true
   let back: Readback | null = null
   let isRecorded = false
+  let isReplaced = false
   try {
     const current = await currentWarming($)
     const isSame = current?.state === 'on' && current.armedAt === warming.armedAt && isLive(current)
@@ -364,13 +371,13 @@ async function ping($: EngineInterface, warming: WarmingOn) {
     if (held?.state === 'on' && held.armedAt === warming.armedAt) {
       await holdWarming($, afterPing(held, back, now, expiresAt))
       isRecorded = true
-    }
+    } else isReplaced = true
   } catch {
     // The value stays as it was; the next check reads it again.
   } finally {
     isPinging = false
   }
-  if (!isRecorded && back !== null && back.kind !== 'warm') stoppedWindow = warming.armedAt
+  if (!isRecorded && !isReplaced && back !== null && back.kind !== 'warm') stoppedWindow = warming.armedAt
   await armPing($)
 }
 
@@ -394,10 +401,15 @@ async function renewKept($: EngineInterface, figures: SessionPromptCache | undef
   }
 }
 
-/** A press on `keep warm 8h`: arms the window from now. A write that fails changes nothing. */
-export async function pressKeepWarm($: EngineInterface) {
+/**
+ * A press on one of the lengths, `Keep it warm while you're away` or
+ * `Restart from now`: arms a window of `length` from now, in place of any held.
+ * A ping out meanwhile applies its result only to the window it was sent for.
+ * A write that fails changes nothing.
+ */
+export async function pressKeepWarm($: EngineInterface, length: number) {
   try {
-    await holdWarming($, armed(await $.clock.now(), await $.session.id()))
+    await holdWarming($, armed(await $.clock.now(), await $.session.id(), length))
   } catch {
     return
   }

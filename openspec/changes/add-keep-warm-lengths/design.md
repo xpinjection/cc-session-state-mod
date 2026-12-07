@@ -92,4 +92,4 @@ None beyond loading the mod as before. A window armed before this change, of 8 h
 
 ## Open Questions
 
-- The buttons' labels (`2h` or `2 h`) and the restart line's words, tuned in the app.
+- The buttons' labels (`2h` or `2 h`) and the restart line's words, tuned in the app. Settled in the walk-through: `2h`, `4h`, `8h` and `Restart from now` stay. A press there moves only the window's end; the next ping follows the cache's expiry, which only a response or an answered ping moves.

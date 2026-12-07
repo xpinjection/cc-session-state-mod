@@ -32,7 +32,7 @@ export async function cachePill($: EngineInterface, ui: DesktopUi): Promise<Pill
   // Again after a reload of the mod, whose old copy's timer ended. A failure
   // there leaves the drawing whole.
   if (warming?.state === 'on') await armPingQuietly($)
-  const view = cacheView(input, { keepWarm: () => pressKeepWarm($), stop: () => pressStop($) })
+  const view = cacheView(input, { keepWarm: length => pressKeepWarm($, length), stop: () => pressStop($) })
   if (view === null) return null
   const { Svg, Text } = ui
 

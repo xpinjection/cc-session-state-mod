@@ -10,6 +10,7 @@ import {
   afterPing,
   armed,
   asWarming,
+  LENGTHS,
   nextPingAt,
   readback,
   retryAt,
@@ -21,14 +22,15 @@ import {
 
 const MIN = 60_000
 const SEC = 1_000
+const HOUR = 60 * MIN
 const OPUS = 'claude-opus-5-5'
 const SONNET = 'claude-sonnet-5-5'
 
 /** A time today in the local time zone. */
 const at = onDay(6)
 
-/** A window armed by a press at 14:40, until 22:40. */
-const pressed = (fields: Partial<WarmingOn> = {}): WarmingOn => ({ ...armed(at(14, 40), 'session-1'), ...fields })
+/** A window armed by a press on `8h` at 14:40, until 22:40. */
+const pressed = (fields: Partial<WarmingOn> = {}): WarmingOn => ({ ...armed(at(14, 40), 'session-1', 8 * HOUR), ...fields })
 
 /** The check at `now` of a 1-hour cache expiring at 15:30 unless the figures say otherwise. */
 function check(now: number, figures: Partial<SessionPromptCache> = {}, fields: Partial<WarmCheck> = {}): WarmCheck {
@@ -68,8 +70,12 @@ test('a well-formed warming value reads as written', () => {
   expect(asWarming(stoppedBy(pressed(), 'nothing-to-fork'))).toMatchObject({ reason: 'nothing-to-fork', status: null })
 })
 
-test('a press arms the window for 8 hours from the press, with nothing sent yet', () => {
-  expect(armed(at(14, 40), 'session-1')).toEqual({
+test('the lengths are 2, 4 and 8 hours, in that order', () => {
+  expect(LENGTHS).toEqual([2 * HOUR, 4 * HOUR, 8 * HOUR])
+})
+
+test('a press arms the window for its length from the press, with nothing sent yet', () => {
+  expect(armed(at(14, 40), 'session-1', 8 * HOUR)).toEqual({
     state: 'on',
     armedAt: at(14, 40),
     until: at(22, 40),
@@ -79,6 +85,9 @@ test('a press arms the window for 8 hours from the press, with nothing sent yet'
     retryAt: null,
     sessionId: 'session-1',
   })
+  expect(armed(at(14, 40), 'session-1', 4 * HOUR)).toMatchObject({ armedAt: at(14, 40), until: at(18, 40) })
+  expect(armed(at(14, 40), 'session-1', 2 * HOUR)).toMatchObject({ armedAt: at(14, 40), until: at(16, 40) })
+  for (const length of LENGTHS) expect(asWarming(armed(at(14, 40), 'session-1', length))).not.toBeNull()
 })
 
 test('a malformed warming value reads as nothing', () => {
@@ -137,6 +146,47 @@ test('last ping: warming ends when the next one would fall after the window', ()
   expect(warmStep(check(at(21, 49), { expiresAt: at(22, 49) }))).toEqual({ kind: 'wait', at: at(22, 39) })
   // The window is over.
   expect(warmStep(check(at(22, 40), { expiresAt: at(23, 30) }))).toEqual({ kind: 'end' })
+})
+
+test('the cache outlasts the window: a 2h press at 14:40 pings at 15:30 and 16:20, then ends, the cache warm until 17:20', () => {
+  const short = armed(at(14, 40), 'session-1', 2 * HOUR)
+  const step = (now: number, expiresAt: number) => warmStep(check(now, { expiresAt }, { warming: short }))
+  expect(step(at(14, 40), at(15, 40))).toEqual({ kind: 'wait', at: at(15, 30) })
+  expect(step(at(15, 30), at(15, 40))).toEqual({ kind: 'ping' })
+  // Answered at 15:30, the cache warm until 16:30.
+  expect(step(at(15, 30), at(16, 30))).toEqual({ kind: 'wait', at: at(16, 20) })
+  expect(step(at(16, 20), at(16, 30))).toEqual({ kind: 'ping' })
+  // Answered at 16:20, the cache warm until 17:20: the next would fall at 17:10, after 16:40.
+  expect(step(at(16, 20), at(17, 20))).toEqual({ kind: 'end' })
+})
+
+test('pressed near expiry, the three lengths send at most 3, 5 and 10 pings', () => {
+  const pingsOf = (length: number) => {
+    const warming = armed(at(14, 40), 'session-1', length)
+    let now = at(14, 40)
+    let expiresAt = now + 4 * MIN
+    let pings = 0
+    for (;;) {
+      const next = warmStep(check(now, { expiresAt }, { warming }))
+      if (next.kind === 'end') return pings
+      if (next.kind === 'wait') now = next.at
+      else if (next.kind === 'ping') {
+        pings += 1
+        expiresAt = now + HOUR
+      } else throw new Error(`stopped: ${next.reason}`)
+    }
+  }
+  expect(LENGTHS.map(pingsOf)).toEqual([3, 5, 10])
+})
+
+test('a held window of another length checks and ends as written', () => {
+  // Armed by an earlier copy at 14:40 for 75 minutes, until 15:55.
+  const other = pressed({ until: at(15, 55) })
+  expect(asWarming(other)).toEqual(other)
+  expect(warmStep(check(at(15, 0), {}, { warming: other }))).toEqual({ kind: 'wait', at: at(15, 20) })
+  expect(warmStep(check(at(15, 20), {}, { warming: other }))).toEqual({ kind: 'ping' })
+  // Answered at 15:20, the cache warm until 16:20: the next would fall at 16:10, after 15:55.
+  expect(warmStep(check(at(15, 20), { expiresAt: at(16, 20) }, { warming: other }))).toEqual({ kind: 'end' })
 })
 
 test('lifetime changed: a 5-minute cache stops warming', () => {

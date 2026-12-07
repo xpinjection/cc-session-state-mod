@@ -4,12 +4,12 @@
 import type { SessionPromptCache } from 'claude-code'
 
 import type { Cache, Warming, WarmingStop } from '../../types'
-import type { CardLine } from '../band'
+import type { BandButton, CardLine } from '../band'
 import { short } from '../context/format'
 import { causeWords } from './causes'
 import { clockTime, minutesLeft, minutesShown } from './format'
 import type { Tone } from './hourglass'
-import { nextPingAt, type WarmingOn } from './warm'
+import { LENGTHS, nextPingAt, type WarmingOn } from './warm'
 
 /** The pill's states, in the order the first that applies wins. */
 export type CacheState =
@@ -34,9 +34,10 @@ export type CacheInput = {
   warming?: Warming | null
 }
 
-/** What the card's two keep-warm buttons do: the pill hands them in. */
+/** What the card's keep-warm buttons do: the pill hands them in. */
 export type WarmActions = {
-  keepWarm: () => Promise<unknown> | void
+  /** A press on one of the lengths, on the idle line or the restart line: a window of `length` from now. */
+  keepWarm: (length: number) => Promise<unknown> | void
   stop: () => Promise<unknown> | void
 }
 
@@ -58,6 +59,7 @@ export type CacheView = {
 }
 
 const MINUTE = 60_000
+const HOUR = 60 * MINUTE
 
 /** How long before the expiry the pill warns, by the cache's lifetime. */
 const WARNING: Readonly<Record<SessionPromptCache['ttl'], number>> = { '1h': 10 * MINUTE, '5m': MINUTE }
@@ -131,9 +133,9 @@ export function cacheView(input: CacheInput, actions: WarmActions = NO_ACTIONS):
 }
 
 /**
- * Whether the card offers `keep warm 8h`: for a 1-hour cache Claude Code
- * reports in the running process, warm or near expiry, once a turn of the
- * conversation ended with a reply.
+ * Whether the card offers the keep-warm lengths, on the idle line or the
+ * restart line: for a 1-hour cache Claude Code reports in the running process,
+ * warm or near expiry, once a turn of the conversation ended with a reply.
  */
 export function canKeepWarm(
   state: CacheState,
@@ -172,10 +174,20 @@ function pingWords(warming: WarmingOn): string {
   return `${warming.pings} ${warming.pings === 1 ? 'ping' : 'pings'} read ${short(warming.read)}`
 }
 
+/** One button per length, in order (`2h`, `4h`, `8h`), each pressing `keepWarm` with its own length. */
+function lengthButtons(actions: WarmActions): BandButton[] {
+  return LENGTHS.map(length => {
+    const label = `${length / HOUR}h`
+    return { key: `warm-${label}`, label, onPress: () => actions.keepWarm(length) }
+  })
+}
+
 /**
  * The card's keep-warm lines: while warming, its end and next ping with
- * `stop`, then the pings; else the `keep warm 8h` line when it can be
- * offered, then why warming stopped, dimmed.
+ * `stop`, then the pings, then `Restart from now` with the lengths when they
+ * can be offered; else `Keep it warm while you're away` with the lengths when
+ * they can be offered, then why warming stopped, dimmed. The two lines with
+ * the lengths never show together, so their buttons share keys.
  */
 function warmingLines(
   state: CacheState,
@@ -187,16 +199,18 @@ function warmingLines(
   if (warming?.state === 'on') {
     const expiresAt = drawn?.figures.expiresAt
     const next = expiresAt === undefined ? '' : ` · next ping at ${clockTime(nextPingAt(warming, expiresAt))}`
-    return [
+    const lines: CardLine[] = [
       { text: `Warming until ${clockTime(warming.until)}${next}`, buttons: [{ key: 'warm-stop', label: 'stop', onPress: actions.stop }] },
       { text: pingWords(warming), isDim: true },
     ]
+    if (canKeepWarm(state, drawn, kept)) lines.push({ text: 'Restart from now', buttons: lengthButtons(actions) })
+    return lines
   }
   const lines: CardLine[] = []
   if (canKeepWarm(state, drawn, kept)) {
     lines.push({
       text: "Keep it warm while you're away",
-      buttons: [{ key: 'warm', label: 'keep warm 8h', onPress: actions.keepWarm }],
+      buttons: lengthButtons(actions),
     })
   }
   if (warming?.state === 'stopped') lines.push({ text: `Warming stopped: ${stopWords(warming)}`, isDim: true })

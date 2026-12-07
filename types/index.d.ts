@@ -111,7 +111,7 @@ export type Warming =
       state: 'on'
       /** When the press armed it, in `$.clock.now()`'s milliseconds. */
       armedAt: number
-      /** When the window ends: 8 hours after the press. */
+      /** When the window ends: the pressed length (2, 4 or 8 hours) after the press; its length is `until - armedAt`. */
       until: number
       /** How many pings were answered and read the cache. */
       pings: number
