@@ -65,7 +65,7 @@ When several states apply, the pill SHALL show the first of: caching off, compac
 - **THEN** the pill shows `cache off`
 
 ### Requirement: Miss detection
-A main-thread request SHALL count as a miss when it read from the cache less than three quarters of what the conversation had cached after the previous main-thread request (what that one read and wrote). The first request of a conversation, the first after a compaction, and a request that read nothing from the cache and wrote nothing to it SHALL NOT count as misses.
+A main-thread request SHALL count as a miss when it read from the cache less than three quarters of what the conversation had cached after the previous main-thread request (what that one read and wrote). The first request of a conversation, the first after Claude Code rewrites the conversation (a compaction, or cleared old tool results), and a request that read nothing from the cache and wrote nothing to it SHALL NOT count as misses.
 
 #### Scenario: Whole context written again
 - **WHEN** the previous request read 700,000 tokens and wrote 40,000, and this request reads 20,000 and writes 725,000
@@ -94,6 +94,29 @@ A main-thread request SHALL count as a miss when it read from the cache less tha
 #### Scenario: Request with caching off
 - **WHEN** the previous request read 76,338 tokens and wrote 210, and this request, sent on a model whose caching is off, reads nothing and writes nothing
 - **THEN** this request is not a miss
+
+#### Scenario: First request after cleared tool results
+- **WHEN** Claude Code clears old tool results from the conversation, with no compaction, and the next request reads nothing from the cache
+- **THEN** it is not a miss
+
+### Requirement: Compacted
+After a compaction of the main conversation, or after Claude Code clears old tool results from it, until the next response, the pill SHALL show `compacted`, dimmed, since the next message writes a new, smaller cache whatever the old one's state. When the mod holds no reading of the conversation's cache, it SHALL show `compacted` within a minute of Claude Code reporting that the cache must be written again.
+
+#### Scenario: Compaction
+- **WHEN** a compaction of the main conversation ends while the pill shows `12 min`
+- **THEN** the pill shows `compacted`, dimmed, at once
+
+#### Scenario: Compaction with nothing kept
+- **WHEN** the mod holds no reading of the conversation's cache, as when it loaded mid-conversation or a kept reading failed its check, and a compaction of the main conversation ends while the pill shows `60 min`
+- **THEN** within a minute of Claude Code reporting that the cache must be written again, the pill shows `compacted`, dimmed
+
+#### Scenario: Cleared tool results
+- **WHEN** Claude Code reports that it cleared old tool results from the main conversation, with no compaction
+- **THEN** the pill shows `compacted`, dimmed, until the next response
+
+#### Scenario: First response after the compaction
+- **WHEN** the first response after that compaction comes back
+- **THEN** the pill shows the new cache's time left
 
 ### Requirement: Hover card after a model switch
 After a model switch while warm, the card SHALL name both models by the band's model names, say that the cache stays with the earlier one, and say until when switching back finds it.

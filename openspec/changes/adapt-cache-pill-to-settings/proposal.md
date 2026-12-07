@@ -12,6 +12,7 @@ The cache pill was built around a 1-hour cache on a model whose id reads `claude
 
 - **Caching off.** When the conversation's last main-thread request read nothing from the cache and wrote nothing to it, the pill shows `cache off`, dimmed. Its card says `Prompt caching is off for <model>`, then, dimmed, `Each message sends the whole conversation uncached`. It comes first among the pill's states, it is kept through a reload, a restart or a resume, and the next request that caches something ends it.
 - **Not a miss.** A request that read and wrote nothing no longer counts as a miss, so a switch to a model with caching off gives no `missed` mark.
+- **Cleared tool results in the spec.** Claude Code clearing old tool results rewrites the conversation as a compaction does. The pill already treats it so: the next request is not judged a miss, and the pill reads `compacted` until the next response. The spec named only compactions. Now it names both. There is no code change.
 - **5-minute cache.** Once a 5-minute cache has expired, the pill shows `expired · 52k to rewrite` dimmed instead of red. A 1-hour cache's expiry stays red, and the amber warning near expiry stays for both.
 - **Model names.** One rule names a model wherever the band names one: its family and version (`Sonnet 4.5`) when its id holds a Claude model, whatever provider prefix, date or version suffix surrounds it. Any other id is shown as given, cut to 32 characters with an ellipsis in the middle. The cache card's model lines and the subagents card both use it, and a date is never read as a minor version.
 
@@ -35,6 +36,7 @@ None.
   - the `cache off` state and its card, and its place first in the states;
   - the pill showing while caching is off instead of hiding;
   - a request that caches nothing not counting as a miss;
+  - cleared tool results treated like a compaction, in "Miss detection" and "Compacted";
   - a 5-minute cache's expiry shown dimmed;
   - the model-switch card naming models by the band's rule.
 - `subagents-block`: the agent line's model named by the band's rule.
@@ -48,5 +50,5 @@ None.
   - Tests sit beside each file.
 - No new hook, `$` call or kept field: the `cache off` state reads the kept value's `cached`, which is already what the last main-thread request read and wrote.
 - Data: nothing new kept, nothing new in the store.
-- Dependencies: written against the cache block as `add-cache-keep-warm` left it (archived in 8ee154c). `add-keep-warm-lengths`, still open, edits the same view; apply one after the other.
+- Dependencies: written against the cache block as `add-cache-keep-warm` left it (archived in 8ee154c). `add-keep-warm-lengths`, still open, edits the same view; apply one after the other. Its "Compacted" delta is written on top of `close-coverage-gaps`'s text for that requirement, so apply and archive `close-coverage-gaps` first.
 - Risk: what Claude Code reports with caching off has not been watched. That covers whether a request then reads and writes 0, what `promptCache` holds, and the per-model variables after a switch. The first task's probe settles it, and the design gives a fallback.

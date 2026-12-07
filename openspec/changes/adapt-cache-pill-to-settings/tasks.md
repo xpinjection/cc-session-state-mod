@@ -33,12 +33,13 @@
 - [ ] 3.1 Make `isMiss` in `src/cache/block.ts` return false for a request that read and wrote nothing. Verify:
   - a test covers the spec's "Request with caching off" scenario;
   - a switch to a model with caching off keeps no miss and drops another turn's kept miss at its first response;
-  - every existing miss test passes unchanged
+  - every existing miss test passes unchanged, and "the first request of a conversation, and the first after a rewrite, are not misses" (`src/cache/block.test.ts`) still covers "First request after cleared tool results"
 - [ ] 3.2 Add the `caching-off` state to `src/cache/view.ts`, first in `cacheState`, shown by `isShown`, with its dim tone, text and card as the design gives them. Verify view tests cover:
   - the spec's "Caching off" scenarios (caching off for the session; a switch to a model with caching off, with no `missed` mark; back to a model that caches; a restart showing it at once from the kept value);
   - "Hidden until there is a cache" ("Caching turned off");
   - "One state at a time" ("Compaction while caching is off");
-  - no keep-warm button in the state
+  - no keep-warm button in the state;
+  - "after a compaction the pill shows compacted, dimmed, until the next response" (`src/cache/view.test.ts`) still covers "Compacted" ("Cleared tool results")
 - [ ] 3.3 Give an expired 5-minute cache the dim tone, and name the models in the model-switch card through `modelName`. Verify:
   - view tests cover the spec's "Expired" scenarios (a 1-hour cache red, a 5-minute one dimmed with the same text and card);
   - they cover the "Hover card after a model switch" scenarios (`Opus 5.5 → Sonnet 5.5`; `Sonnet 4.5 → Haiku 4.5` from Bedrock ids);

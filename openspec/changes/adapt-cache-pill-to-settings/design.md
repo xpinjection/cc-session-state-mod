@@ -61,6 +61,14 @@ Alternatives considered:
 
 `isMiss` returns false when the request read 0 and wrote 0. A miss means the cache was there and was not read. A request with caching off never asked for it, and its `written` of 0 made the card say `It wrote 0 again`. The rule sits beside the existing first-request and rewrite exemptions. With no miss, `afterRequest` already drops another turn's kept miss and keeps this turn's, so a switch to a model with caching off clears an earlier turn's mark at its first response.
 
+### Cleared tool results: spec only
+
+Claude Code's figures lose `recacheTokens` "from a rewrite of the conversation (a compaction, cleared tool results) to the next response", as its type docs say. The cache block already treats both rewrites alike:
+- `isRewritten` (`src/cache/block.ts:132`) spares the next request from being judged a miss;
+- `cacheState` (`src/cache/view.ts:105`) reads `compacted` while the figure is absent.
+
+The spec now names cleared tool results in "Miss detection" and "Compacted", keeping the `compacted` label. The label still says what the person needs: the next message writes a new, smaller cache. "Compacted" is written on top of `close-coverage-gaps`'s text, which adds the case where nothing is kept, so that change archives first.
+
 ### A 5-minute cache's expiry is dim
 
 `describe('expired')` gives the tone `dim` when `figures.ttl` is `5m`, else `red`. The text and the card are the same for both lifetimes. The amber warning in the last minute is unchanged, so a 5-minute cache still warns while sending can save it.
