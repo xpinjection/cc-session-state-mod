@@ -25,7 +25,7 @@ None.
 
 ### Modified Capabilities
 
-- `cache-block`: the keep-warm button line offers `2h`, `4h` and `8h`; the window lasts the pressed length; while warming, the card offers `Restart from now` with the same lengths (a new requirement). The requirements `add-cache-keep-warm` adds that name `keep warm 8h` are restated with the three buttons, and its "Eight-hour window" becomes "Keep-warm window".
+- `cache-block`: the keep-warm button line offers `2h`, `4h` and `8h`; the window lasts the pressed length; while warming, the card offers `Restart from now` with the same lengths (a new requirement). The requirements `add-cache-keep-warm` adds that name `keep warm 8h` are restated with the three buttons, and its "Eight-hour window" becomes "Keep-warm window". That requirement's "Press" scenario keeps its name for the `8h` press, since a delta cannot drop a scenario the main spec has.
 
 `session-band` is unchanged: its hover card and button requirements say nothing about how many buttons a line holds.
 

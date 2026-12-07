@@ -52,7 +52,7 @@ The card SHALL offer no keep-warm buttons until a turn of the conversation has e
 ### Requirement: Keep-warm window
 A press on `2h`, `4h` or `8h` SHALL keep the cache warm until that long after the press. A message the person sends meanwhile SHALL NOT move that end.
 
-#### Scenario: Press on 8h
+#### Scenario: Press
 - **WHEN** the person presses `8h` at 14:40
 - **THEN** the cache is kept warm until 22:40
 
