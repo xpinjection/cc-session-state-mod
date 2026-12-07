@@ -124,6 +124,13 @@ test('turn.step passes on unchanged, on the main thread and a subagent, with a r
     return response(e)
   })
 
+  // The context block's hook holds the main thread's response's size (2 + 700 + 90), and nothing else.
+  const held: unknown[] = []
+  on('state.set', { plugin: 'session-state', key: 'liveSize' }, (_, e, next) => {
+    held.push(e.value)
+    return next(e)
+  })
+
   const inputs = [
     { turnId: 'turn-1', index: 0, model: 'claude-opus-5-5', messageCount: 3 },
     { turnId: 'turn-1', index: 1, model: 'claude-haiku-5-5', messageCount: 2, agentId: 'agent-1' },
@@ -134,6 +141,7 @@ test('turn.step passes on unchanged, on the main thread and a subagent, with a r
 
   expect(results).toEqual(inputs.map(response))
   expect(heard).toEqual(inputs)
+  expect(held).toEqual([{ tokens: 792, window: 266_000, percent: 0, turnId: 'turn-1', sessionId: 'session-1' }])
 })
 
 test('session.measure passes on unchanged, whatever moved', async ($, on) => {
@@ -312,9 +320,13 @@ test("an event that leads the mod to write its own values waits for those writes
   const compaction = { trigger: 'manual', messages: [SUMMARY] } as const
 
   expect(await raised(START, () => $.session.start(START))).toEqual({ result: { cwd: '/engine' }, wrote: ['reading'], stored: [] })
-  expect(await raised(step, () => resultOf($.turn.step(step)))).toEqual({ result: response(step), wrote: ['cache'], stored: [] })
+  expect(await raised(step, () => resultOf($.turn.step(step)))).toEqual({ result: response(step), wrote: ['cache', 'liveSize'], stored: [] })
   world.context = { tokens: 53_300, window: 266_000 }
-  expect(await raised(TURN, () => $.turn.complete(TURN))).toEqual({ result: { text: 'engine: Done.' }, wrote: ['reading'], stored: [] })
+  expect(await raised(TURN, () => $.turn.complete(TURN))).toEqual({
+    result: { text: 'engine: Done.' },
+    wrote: ['liveSize', 'reading'],
+    stored: [],
+  })
   expect(await raised(measurement, () => $.session.measure(measurement))).toEqual({
     result: { changed: ['rateLimits', 'cost'] },
     wrote: ['fiveHour', 'sevenDay'],
@@ -426,6 +438,11 @@ test('over a whole session the mod sends nothing, stores only the 5-hour and 7-d
   const clock = mock.clock(on)
   const held = store(on)
   const rows = mock.session(on)
+  const written: { key: string; lasts: unknown }[] = []
+  on('state.set', { plugin: 'session-state' }, (_, e, next) => {
+    written.push({ key: e.key, lasts: e.lasts })
+    return next(e)
+  })
 
   await $.session.start(START)
   await resultOf($.turn.step({ turnId: 'turn-1', index: 0, model: 'claude-opus-5-5', messageCount: 3 }))
@@ -450,6 +467,11 @@ test('over a whole session the mod sends nothing, stores only the 5-hour and 7-d
   // row from the mod at all, so none the model reads. (The kit does not list
   // the engine's notices of kept values among the rows.)
   expect(rows.appended().filter(row => row.origin.kind === 'plugin')).toEqual([])
+  // The size during a turn was held for the running process alone: never kept with the conversation.
+  const live = written.filter(write => write.key === 'liveSize')
+  expect(live.length).toBeGreaterThan(0)
+  expect(live.every(write => write.lasts === undefined)).toBe(true)
+  expect([...new Set(written.filter(write => write.lasts === 'transcript').map(write => write.key))].sort()).toEqual(['cache', 'reading'])
 })
 
 test('agent.spawn passes on unchanged, whoever starts the agent, the list and the transcript answering or rejecting', async ($, on) => {

@@ -14,7 +14,9 @@ The band's first block. It shows the main conversation's context as Claude Code 
 
 Hover the pill for a card with the weather and the share of the window (`Cloudy · 37% of 266k`) and the change since the last turn.
 
-The pill follows the main conversation only: subagents change nothing. It appears with the first response of a session. After a compaction the size dims until the next response brings the new one, since Claude Code does not report it before. After a rewind or a branch it shows the size at that point at once, with no change, since the size before the swap is not known to the new conversation. After `/clear` it hides until the next response. A reload, an app restart or a resume shows what it showed before.
+During a turn the pill follows the size of each response as it arrives, as the app's own context panel does: the size, the weather and the share move with it, and the change grows from the size the last turn ended at. The turn ends on the size of its last response.
+
+The pill follows the main conversation only: subagents change nothing. It appears with the first response of a session, while the first turn is still running, with no change until that turn has ended. After a compaction, during a turn or between turns, the last size shown dims until the next response brings the new one, since Claude Code does not report it before; that response shows with no change. After a rewind or a branch it shows the size at that point at once, with no change, since the size before the swap is not known to the new conversation. After `/clear` it hides until the next response. A reload, an app restart or a resume shows what it showed before.
 
 ## The 5-hour pill
 
@@ -107,7 +109,7 @@ Claude Code stores each value in the session's transcript as a notice with no te
 
 Besides those, the mod keeps two small values in its own store, a JSON file of the plugin's under Claude Code's configuration folder (`~/.claude/plugins/store/`): the latest 5-hour and 7-day limit readings, each its share used, its reset time and when it was taken. Every session of the mod on the computer reads and writes them, which is how they share the readings; nothing from the conversation goes there, and the model never reads it.
 
-A keep-warm window, with its pings' count and what they read, is kept only for the running session, so a restart, a resume, a rewind or a branch never brings an old one back.
+A keep-warm window, with its pings' count and what they read, is kept only for the running session, so a restart, a resume, a rewind or a branch never brings an old one back. So is the size of the latest response during a turn: once the turn ends, the reading kept with the conversation takes its place, and a rewind, a branch or a resume shows the reading kept for that point, never a size from the middle of a turn.
 
 For the subagents pill the mod reads the main conversation's transcript through Claude Code. What it read, with what Claude Code listed of the ended agents, is kept only for the running session: never with the conversation, in the store or anywhere else, and the model never reads it.
 

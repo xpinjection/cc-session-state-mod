@@ -13,7 +13,7 @@ The repository root is the plugin `session-state`: `.claude-plugin/plugin.json`,
 - A block declares its kept values in `types/index.d.ts` and writes them through one helper that always passes `lasts: "transcript"`; it checks every value the engine restores before use.
 - A value that belongs to the account, not to the conversation, is a session value written without `lasts`, through a helper of its own that says why, and shared among sessions through `$.store`: the five-hour block's `fiveHour` (add-five-hour-block) and the seven-day block's `sevenDay` (add-seven-day-block).
 - A value read again from the main conversation's transcript in each new process is a session value written without `lasts`, through a helper of its own that says why, so a rewind, a branch or a resume never brings an old one back: the subagents block's `subagents` (add-subagents-block).
-- A value that is work of the running process is a session value written without `lasts`, through a helper of its own that says why, so a rewind, a branch, a resume or a restart never brings an old one back: the cache block's keep-warm window `warming` (add-cache-keep-warm).
+- A value that is work of the running process is a session value written without `lasts`, through a helper of its own that says why, so a rewind, a branch, a resume or a restart never brings an old one back: the cache block's keep-warm window `warming` (add-cache-keep-warm) and the context block's size during a turn `liveSize` (show-context-during-turn).
 - `src/testkit.ts` holds the shared test fixtures.
 
 ## Git workflow

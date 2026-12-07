@@ -21,6 +21,25 @@ export type Reading = {
 }
 
 /**
+ * The size of the main conversation's latest response during a turn, held as
+ * a session value without `lasts`: it is work of the running process, so a
+ * rewind, a branch, a resume or a restart never brings a size from the middle
+ * of a turn back. The turn's end keeps a reading and drops it.
+ */
+export type LiveSize = {
+  /** The response's input side in tokens: uncached, cache-written and cache-read together. */
+  tokens: number
+  /** The model's context window in tokens when the response came. */
+  window: number
+  /** The share of the window in use, a whole percentage. */
+  percent: number
+  /** The turn whose response it is. */
+  turnId: string
+  /** The session it was read in. */
+  sessionId: string
+}
+
+/**
  * A cause Claude Code gives for a prompt cache miss: its `PromptCacheMissCause`,
  * spelled out (src/cache/causes.ts holds them to it).
  */
@@ -213,6 +232,7 @@ declare module 'claude-code' {
   interface PluginState {
     'session-state': {
       reading: Reading | null
+      liveSize: LiveSize | null
       cache: Cache | null
       warming: Warming | null
       fiveHour: FiveHourReading | null

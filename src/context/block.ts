@@ -1,16 +1,24 @@
-// The context block: its kept reading of the main conversation's context, and
-// the hooks that keep it right through turns, compactions and restores.
-import type { EngineInterface, On } from 'claude-code'
+// The context block: its kept reading of the main conversation's context, the
+// size of each main-thread response during a turn, and the hooks that keep
+// both right through turns, compactions and restores.
+import type { EngineInterface, ModelUsage, On } from 'claude-code'
 
-import type { Reading } from '../../types'
+import type { LiveSize, Reading } from '../../types'
 
 const READING = { plugin: 'session-state', key: 'reading' } as const
+const LIVE_SIZE = { plugin: 'session-state', key: 'liveSize' } as const
 
-/** Longer than any session id Claude Code gives; a longer value is refused. */
-const MAX_SESSION_ID = 200
+/** Longer than any session or turn id Claude Code gives; a longer value is refused. */
+const MAX_ID = 200
 
 const isCount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+
+const isId = (value: unknown): value is string =>
+  typeof value === 'string' && value.length > 0 && value.length <= MAX_ID
+
+/** A share of the window as a whole percentage, 0 to 100, as Claude Code rounds its `percent`. */
+const wholeShare = (share: number) => Math.min(100, Math.max(0, Math.round(share)))
 
 /**
  * A reading as kept, or null when the value is not one: the transcript can be
@@ -28,10 +36,39 @@ export function asReading(value: unknown): Reading | null {
     percent <= 100 &&
     (change === null || (typeof change === 'number' && Number.isSafeInteger(change))) &&
     typeof stale === 'boolean' &&
-    typeof sessionId === 'string' &&
-    sessionId.length > 0 &&
-    sessionId.length <= MAX_SESSION_ID
+    isId(sessionId)
   return isWellFormed ? { tokens, window, percent, change, stale, sessionId } : null
+}
+
+/**
+ * A live size as held, or null when the value is not one. A kept reading is
+ * not one: it has no `turnId`.
+ */
+export function asLiveSize(value: unknown): LiveSize | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  const { tokens, window, percent, turnId, sessionId } = value as Record<string, unknown>
+  const isWellFormed =
+    isCount(tokens) &&
+    isCount(window) &&
+    window > 0 &&
+    isCount(percent) &&
+    percent <= 100 &&
+    isId(turnId) &&
+    isId(sessionId)
+  return isWellFormed ? { tokens, window, percent, turnId, sessionId } : null
+}
+
+/**
+ * The size of a main-thread response, from its own counts: the input it was
+ * answered over, uncached, cache-written and cache-read together, as Claude
+ * Code's `context.tokens` adds them, and its share of `window`. Null with no
+ * window to measure against, or with counts that do not make a size.
+ */
+export function liveSizeOf(usage: ModelUsage, window: number, turnId: string, sessionId: string): LiveSize | null {
+  if (!(window > 0)) return null
+  const tokens = Math.round(usage.input_tokens + usage.cache_creation_input_tokens + usage.cache_read_input_tokens)
+  const whole = Math.round(window)
+  return asLiveSize({ tokens, window: whole, percent: wholeShare((tokens / whole) * 100), turnId, sessionId })
 }
 
 /**
@@ -59,12 +96,47 @@ export async function currentReading($: EngineInterface): Promise<Reading | null
 }
 
 /**
+ * The size of this session's latest main-thread response in the running turn,
+ * or null when none is held, it is malformed, or it belongs to another
+ * conversation.
+ */
+export async function currentLiveSize($: EngineInterface): Promise<LiveSize | null> {
+  const { value } = await $.state.get(LIVE_SIZE)
+  const live = asLiveSize(value)
+  return live !== null && live.sessionId === (await $.session.id()) ? live : null
+}
+
+/**
  * The one write of the kept reading. It always passes `lasts: "transcript"`: a
  * single write without it would stop the value coming back with the
  * conversation.
  */
 async function keepReading($: EngineInterface, reading: Reading | null) {
   await $.state.set(READING, reading, { lasts: 'transcript' })
+}
+
+/**
+ * The one write of the live size. It never passes `lasts`, unlike the kept
+ * reading: the size during a turn is work of the running process, so a
+ * rewind, a branch, a resume or a restart must never bring a size from the
+ * middle of a turn back.
+ */
+async function holdLiveSize($: EngineInterface, live: LiveSize | null) {
+  await $.state.set(LIVE_SIZE, live)
+}
+
+/**
+ * Drops the live size, whichever session it belongs to, once the kept reading
+ * has caught up with it. A failed write leaves it over a reading of the same
+ * size, until the next response or turn writes again.
+ */
+async function dropLiveSize($: EngineInterface) {
+  try {
+    const { value } = await $.state.get(LIVE_SIZE)
+    if (value !== null && value !== undefined) await holdLiveSize($, null)
+  } catch {
+    // See above.
+  }
 }
 
 /**
@@ -76,7 +148,7 @@ async function measure($: EngineInterface, previous: Reading | null): Promise<Re
   if (context.tokens === undefined || !(context.window > 0)) return null
   const tokens = Math.round(context.tokens)
   const window = Math.round(context.window)
-  const percent = Math.min(100, Math.max(0, Math.round(context.percent ?? (tokens / window) * 100)))
+  const percent = wholeShare(context.percent ?? (tokens / window) * 100)
   const change = previous === null || previous.stale ? null : tokens - previous.tokens
   return { tokens, window, percent, change, stale: false, sessionId: await $.session.id() }
 }
@@ -94,26 +166,56 @@ export function registerContextBlock(on: On) {
     return result
   })
 
+  // Each main-thread response during a turn: its size, held for the running
+  // process alone. A subagent's response, or a request with no response,
+  // changes nothing. The cache block holds the bare hook; every step names a
+  // model. The response passes on as it came, whatever the write does.
+  on('turn.step', { model: /./ }, async function* ($, e, next) {
+    const result = yield* next(e)
+    if (e.agentId !== undefined || result.usage === null) return result
+    try {
+      const { context } = await $.session.usage()
+      const live = liveSizeOf(result.usage, context.window, e.turnId, await $.session.id())
+      if (live !== null) await holdLiveSize($, live)
+    } catch {
+      // The pill keeps what it showed until the next response or the turn's end.
+    }
+    return result
+  })
+
   // One reading per main-thread turn that got a reply; a subagent's turn, or
-  // one interrupted or failed before any reply (no `usage`), changes nothing:
-  // Claude Code's figures then still describe the turn before.
+  // one interrupted or failed before any reply (no `usage`), keeps nothing:
+  // Claude Code's figures then still describe the turn before. The reading
+  // goes first, so the pill moves from the last response's size to the
+  // reading of the same size, never back to the turn before's.
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
-    if (e.agentId !== undefined || e.usage === undefined) return result
-    const reading = await measure($, await currentReading($))
-    if (reading !== null) await keepReading($, reading)
+    if (e.agentId !== undefined) return result
+    if (e.usage !== undefined) {
+      const reading = await measure($, await currentReading($))
+      if (reading !== null) await keepReading($, reading)
+    }
+    await dropLiveSize($)
     return result
   })
 
   // Claude Code reports the size after a compaction only with the next
-  // response, so the last size dims until then.
+  // response, so the last size shown dims until then: the turn's latest
+  // response's when one is held, else the kept reading's.
   on('session.compact', async ($, e, next) => {
     const result = await next(e)
     if (e.agentId !== undefined || e.trigger === 'precompute' || result.skip !== undefined) {
       return result
     }
-    const last = await currentReading($)
-    if (last !== null && !last.stale) await keepReading($, { ...last, change: null, stale: true })
+    const live = await currentLiveSize($)
+    if (live !== null) {
+      const { tokens, window, percent, sessionId } = live
+      await keepReading($, { tokens, window, percent, change: null, stale: true, sessionId })
+    } else {
+      const last = await currentReading($)
+      if (last !== null && !last.stale) await keepReading($, { ...last, change: null, stale: true })
+    }
+    await dropLiveSize($)
     return result
   })
 

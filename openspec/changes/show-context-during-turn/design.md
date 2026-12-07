@@ -149,3 +149,5 @@ Elsewhere, for `adapt-context-to-compaction`:
 - With `autoCompactEnabled` off, the summary breakdown gave `isAutoCompactEnabled: false` and no `autoCompactThreshold`, while `CLAUDE_CODE_AUTO_COMPACT_WINDOW` still moved `rawMaxTokens` (`autocompactSource: env`).
 - With it on, the point was the compaction window less 33,000: 97,000 for 130,000 and, in a one-request `claude -p` check, 167,000 for 200,000. There `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=60` left the point at 167,000.
 - `context.window` and `percent` stayed against the model's window of 1,000,000 under the smaller compaction window.
+
+The walk-through (task 4.2) ran in the desktop app on 7 December 2026, and the person reported that every step matched the spec. It left out the compaction during a turn, at the person's choice: auto-compact is off in their settings, and turning it on reaches every open session.

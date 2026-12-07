@@ -1,9 +1,9 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test, type Engine } from 'claude-code/testing'
 
 import type { On } from 'claude-code'
 
-import { INTERRUPTED, START, SUMMARY, TURN, engine, reading, restored, shown, type World } from '../testkit'
-import { asReading, registerContextBlock, restoredReading } from './block'
+import { INTERRUPTED, START, SUMMARY, TURN, engine, reading, requests, restored, shown, type RequestAt, type World } from '../testkit'
+import { asLiveSize, asReading, liveSizeOf, registerContextBlock, restoredReading } from './block'
 
 const world = (fields: Partial<World> = {}): World => ({
   context: { window: 266_000 },
@@ -90,13 +90,13 @@ test('the first reading shows the size and no change', async ($, on) => {
   expect(await shown($)).toMatchObject({ size: '98.4k', change: null, isDim: false })
 })
 
-test('while the first turn runs, its response shows no size; the end of the turn shows it with no change', async ($, on) => {
+test('while the first turn runs, a measurement alone shows no size; the end of the turn shows it with no change', async ($, on) => {
   const now = world()
   engine(on, now)
   on('session.measure', (_, e) => ({ changed: e.changed }))
 
   await $.session.start(START)
-  // The turn's first response comes back: Claude Code reports a size, and the turn goes on.
+  // Claude Code reports a size with no response of the turn's (turn.step) to hold.
   now.context = { tokens: 98_420, window: 266_000 }
   await $.session.measure({ context: now.context, rateLimits: [], changed: ['context'] })
   expect(await shown($)).toBeNull()
@@ -175,7 +175,7 @@ test('a compaction dims the size until the next response', async ($, on) => {
   expect(await shown($)).toMatchObject({ size: '100k', isDim: false, change: null })
 })
 
-test('after a compaction during a turn, a response keeps the size dimmed until the turn ends', async ($, on) => {
+test('after a compaction during a turn, a measurement alone keeps the size dimmed until the turn ends', async ($, on) => {
   const now = world({ context: { tokens: 500_000, window: 1_000_000 } })
   engine(on, now)
   on('session.compact', (_, e) => ({ messages: e.messages, tokensBefore: 512_000, tokensAfter: 16_000 }))
@@ -185,7 +185,7 @@ test('after a compaction during a turn, a response keeps the size dimmed until t
   now.context = { tokens: 512_000, window: 1_000_000 }
   await $.turn.complete(TURN)
 
-  // Claude Code compacts on its own during the next turn, whose next response then comes back.
+  // Claude Code compacts on its own during the next turn and reports a size, with no response of the turn's to hold.
   await $.session.compact({ trigger: 'auto', messages: [SUMMARY] })
   now.context = { tokens: 100_000, window: 1_000_000 }
   await $.session.measure({ context: now.context, rateLimits: [], changed: ['context'] })
@@ -208,6 +208,258 @@ test("a subagent's, a precomputed or a skipped compaction changes nothing", asyn
   await $.session.compact({ trigger: 'auto', messages: [SUMMARY] })
 
   expect(await shown($)).toMatchObject({ size: '512k', isDim: false, change: '+12k' })
+})
+
+// ---- The size during a turn (show-context-during-turn)
+
+/**
+ * Stands for the engine sending the turn's requests: each answers with a
+ * response over `tokens` (uncached, cache-written and cache-read together),
+ * or none for null. The clock and redraws are there for the cache pill, which
+ * draws once the cache block keeps a request.
+ */
+function responses($: Engine, on: On, now: World) {
+  mock.clock(on, { now: 0 })
+  on('ui.invalidate', () => ({ value: undefined }))
+  const send = requests($, on, { promptCache: undefined, model: 'claude-opus-5-5', sessionId: now.sessionId })
+  return (tokens: number | null, at: Partial<RequestAt> = {}) =>
+    send({ turnId: 'turn-1', ...at }, tokens === null ? null : { read: tokens - 302, write: 300, stopReason: 'tool_use' })
+}
+
+/** The response `responses` sends over `tokens`, as the engine beneath resolves it. */
+function answered(tokens: number, index = 0) {
+  return {
+    turnId: 'turn-1',
+    index,
+    answer: '',
+    toolUses: [],
+    stopReason: 'tool_use',
+    usage: { input_tokens: 2, output_tokens: 40, cache_read_input_tokens: tokens - 302, cache_creation_input_tokens: 300, model: 'claude-opus-5-5' },
+  }
+}
+
+/** Records each write of the live size: its value and its `lasts`. */
+function liveWrites(on: On) {
+  const writes: { value: unknown; lasts: unknown }[] = []
+  on('state.set', { plugin: 'session-state', key: 'liveSize' }, (_, e, next) => {
+    writes.push({ value: e.value, lasts: e.lasts })
+    return next(e)
+  })
+  return writes
+}
+
+/** A main-thread turn interrupted after a response: Claude Code still reports its usage. */
+const STOPPED = { ...TURN, answer: '', isAborted: true, reason: 'aborted' } as const
+
+const usageOf = (tokens: number) => ({ input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: tokens })
+
+test("a live size is the sum of a response's three input counts, with its share of the window", () => {
+  const usage = { input_tokens: 2, output_tokens: 40, cache_creation_input_tokens: 300, cache_read_input_tokens: 53_000 }
+
+  expect(liveSizeOf(usage, 266_000, 'turn-1', 'session-1')).toEqual({
+    tokens: 53_302,
+    window: 266_000,
+    percent: 20,
+    turnId: 'turn-1',
+    sessionId: 'session-1',
+  })
+})
+
+test("the share is rounded and clamped as a reading's is, and no window gives no live size", () => {
+  const share = (tokens: number) => liveSizeOf(usageOf(tokens), 266_000, 'turn-1', 'session-1')?.percent
+
+  expect(share(65_000)).toBe(24)
+  expect(share(66_100)).toBe(25)
+  expect(share(66_499)).toBe(25)
+  expect(share(0)).toBe(0)
+  expect(share(300_000)).toBe(100)
+  expect(liveSizeOf(usageOf(48_000), 0, 'turn-1', 'session-1')).toBeNull()
+  expect(liveSizeOf(usageOf(48_000), 266_000, '', 'session-1')).toBeNull()
+})
+
+test('a malformed live size, or a kept reading, counts as none', () => {
+  const live = { tokens: 53_300, window: 266_000, percent: 20, turnId: 'turn-1', sessionId: 'session-1' }
+  const malformed = [
+    { ...live, tokens: -1 },
+    { ...live, tokens: 1.5 },
+    { ...live, window: 0 },
+    { ...live, window: 2.5 },
+    { ...live, percent: -1 },
+    { ...live, percent: 101 },
+    { ...live, turnId: '' },
+    { ...live, turnId: 7 },
+    { ...live, sessionId: '' },
+    { ...live, sessionId: 'x'.repeat(201) },
+    reading(),
+    null,
+    [live],
+    'live',
+  ]
+  for (const value of malformed) expect(asLiveSize(value)).toBeNull()
+  expect(asLiveSize(live)).toEqual(live)
+  expect(asLiveSize({ ...live, extra: 'dropped' })).toEqual(live)
+})
+
+test('each main-thread response holds its size for the running process alone, and the next replaces it', async ($, on) => {
+  const now = world()
+  engine(on, now)
+  const respond = responses($, on, now)
+  const writes = liveWrites(on)
+
+  expect(await respond(48_000)).toEqual(answered(48_000))
+  expect(await respond(53_300, { index: 1 })).toEqual(answered(53_300, 1))
+
+  expect(writes).toEqual([
+    { value: { tokens: 48_000, window: 266_000, percent: 18, turnId: 'turn-1', sessionId: 'session-1' }, lasts: undefined },
+    { value: { tokens: 53_300, window: 266_000, percent: 20, turnId: 'turn-1', sessionId: 'session-1' }, lasts: undefined },
+  ])
+})
+
+test("a subagent's response and a request with no response hold nothing", async ($, on) => {
+  const now = world()
+  engine(on, now)
+  const respond = responses($, on, now)
+  const writes = liveWrites(on)
+
+  await respond(90_000, { agentId: 'agent-1' })
+  await respond(null)
+
+  expect(writes).toEqual([])
+})
+
+test('a write that fails leaves the response as it came', async ($, on) => {
+  const now = world()
+  engine(on, now)
+  const respond = responses($, on, now)
+  on('state.set', { plugin: 'session-state', key: 'liveSize' }, () => ({ deny: 'not now' }))
+
+  expect(await respond(53_300)).toEqual(answered(53_300))
+})
+
+test("the step hook has a matcher of its own, beside the cache block's bare one", () => {
+  const steps = registeredHooks().filter(entry => entry.event === 'turn.step')
+
+  expect(steps.map(entry => entry.matcher)).toEqual([{ model: /./ }])
+})
+
+test("a turn ends on its last response's size, with the change since the turn before", async ($, on) => {
+  const now = world({ context: { tokens: 48_000, window: 266_000 } })
+  engine(on, now)
+  const respond = responses($, on, now)
+  const writes = liveWrites(on)
+
+  await $.session.start(START)
+  await respond(50_100)
+  await respond(53_300, { index: 1 })
+  now.context = { tokens: 53_300, window: 266_000 }
+  await $.turn.complete(TURN)
+
+  expect(await shown($)).toMatchObject({ size: '53.3k', change: '+5.3k', isDim: false })
+  expect(writes.at(-1)).toEqual({ value: null, lasts: undefined })
+})
+
+test('a turn interrupted after its responses keeps the last size and its change', async ($, on) => {
+  const now = world({ context: { tokens: 53_300, window: 266_000 } })
+  engine(on, now)
+  const respond = responses($, on, now)
+  const writes = liveWrites(on)
+
+  await $.session.start(START)
+  await respond(60_000)
+  expect(await shown($)).toMatchObject({ size: '60k', change: '+6.7k' })
+
+  // The request in flight is cut off; the turn ends with the usage of what came.
+  await respond(null, { index: 1 })
+  now.context = { tokens: 60_000, window: 266_000 }
+  await $.turn.complete(STOPPED)
+
+  expect(await shown($)).toMatchObject({ size: '60k', change: '+6.7k', isDim: false })
+  expect(writes.at(-1)).toEqual({ value: null, lasts: undefined })
+})
+
+test('a turn interrupted before any reply leaves the pill as it was, with a request cut off or none', async ($, on) => {
+  const now = world({ context: { tokens: 48_000, window: 266_000 } })
+  engine(on, now)
+  const respond = responses($, on, now)
+
+  await $.session.start(START)
+  now.context = { tokens: 53_300, window: 266_000 }
+  await $.turn.complete(TURN)
+  await respond(null, { turnId: 'turn-2' })
+  expect(await shown($)).toMatchObject({ size: '53.3k', change: '+5.3k' })
+
+  await $.turn.complete(INTERRUPTED)
+  expect(await shown($)).toMatchObject({ size: '53.3k', change: '+5.3k' })
+})
+
+test('a turn of twelve responses keeps one reading with the conversation, the one taken when it ended', async ($, on) => {
+  const now = world({ context: { tokens: 48_000, window: 266_000 } })
+  engine(on, now)
+  const respond = responses($, on, now)
+  const live = liveWrites(on)
+  const kept: unknown[] = []
+  on('state.set', { plugin: 'session-state', key: 'reading' }, (_, e, next) => {
+    kept.push({ value: e.value, lasts: e.lasts })
+    return next(e)
+  })
+
+  await $.session.start(START)
+  const before = kept.length
+  for (let index = 0; index < 12; index++) await respond(49_000 + index * 1_000, { index })
+  now.context = { tokens: 60_000, window: 266_000 }
+  await $.turn.complete(TURN)
+
+  expect(kept.slice(before)).toEqual([
+    {
+      value: { tokens: 60_000, window: 266_000, percent: 23, change: 12_000, stale: false, sessionId: 'session-1' },
+      lasts: 'transcript',
+    },
+  ])
+  expect(live).toHaveLength(13)
+  expect(live.every(write => write.lasts === undefined)).toBe(true)
+})
+
+test("a compaction during a turn dims the turn's last size, not the turn before's, until the next response", async ($, on) => {
+  const now = world({ context: { tokens: 480_000, window: 1_000_000 } })
+  engine(on, now)
+  const respond = responses($, on, now)
+  on('session.compact', (_, e) => ({ messages: e.messages, tokensBefore: 512_000, tokensAfter: 16_000 }))
+
+  await $.session.start(START)
+  await respond(512_000)
+  expect(await shown($)).toMatchObject({ size: '512k', change: '+32k', isDim: false })
+
+  await $.session.compact({ trigger: 'auto', messages: [SUMMARY] })
+  expect(await shown($)).toEqual({
+    size: '512k',
+    isDim: true,
+    change: null,
+    card: ['Showers · 51% of 1M', 'Size updates after the next response'],
+  })
+
+  await respond(100_000, { index: 1 })
+  expect(await shown($)).toEqual({ size: '100k', isDim: false, change: null, card: ['Clear · 10% of 1M'] })
+
+  now.context = { tokens: 104_000, window: 1_000_000 }
+  await $.turn.complete(TURN)
+  expect(await shown($)).toEqual({ size: '104k', isDim: false, change: null, card: ['Clear · 10% of 1M'] })
+})
+
+test("another conversation's live size is not shown, nor dimmed by a compaction", async ($, on) => {
+  const now = world()
+  engine(on, now)
+  const respond = responses($, on, now)
+  on('session.compact', (_, e) => ({ messages: e.messages, tokensBefore: 60_000, tokensAfter: 9_000 }))
+
+  await $.session.start(START)
+  await respond(48_000)
+  expect(await shown($)).toMatchObject({ size: '48k', change: null })
+
+  // A /clear in the same process: the conversation goes on under a new session id.
+  now.sessionId = 'session-2'
+  expect(await shown($)).toBeNull()
+  await $.session.compact({ trigger: 'manual', messages: [SUMMARY] })
+  expect(await shown($)).toBeNull()
 })
 
 // ---- 5.2 Rewinds: a fork in a new process, its reading restored by the engine

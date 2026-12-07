@@ -20,17 +20,17 @@
 
 ## 2. The live size
 
-- [ ] 2.1 Declare `LiveSize` and `liveSize: LiveSize | null` in the plugin's state in `types/index.d.ts`, with a comment saying it is work of the running process and why it has no `lasts`. Implement the pure parts the design names: the live size from a step's input counts and the window, and `asLiveSize`. Verify:
+- [x] 2.1 Declare `LiveSize` and `liveSize: LiveSize | null` in the plugin's state in `types/index.d.ts`, with a comment saying it is work of the running process and why it has no `lasts`. Implement the pure parts the design names: the live size from a step's input counts and the window, and `asLiveSize`. Verify:
   - `claude plugin validate .` accepts the contract;
   - tests show the sum of the three counts, the share rounded and clamped as `measure` does, and a window of 0 giving no live size;
   - tests show a malformed value refused (a negative or fractional count, a share past 100, an empty `turnId` or `sessionId`) and a kept `Reading` refused, since it has no `turnId`
-- [ ] 2.2 Add the main-thread `turn.step` hook to `src/context/block.ts` with a matcher of its own, writing the live size through one helper that writes without `lasts` and says why. Drive steps in tests through `$.turn.step`, as the `requests` stand-in does, adding a context stand-in to `src/testkit.ts` only if `requests` cannot serve, and naming it in CLAUDE.md's "Tests" list if added. Verify tests cover:
+- [x] 2.2 Add the main-thread `turn.step` hook to `src/context/block.ts` with a matcher of its own, writing the live size through one helper that writes without `lasts` and says why. Drive steps in tests through `$.turn.step`, as the `requests` stand-in does, adding a context stand-in to `src/testkit.ts` only if `requests` cannot serve, and naming it in CLAUDE.md's "Tests" list if added. Verify tests cover:
   - a main-thread response keeping its size, and the next one replacing it;
   - a subagent's response and a request with no response keeping nothing;
   - a write that rejects leaving the response as it came;
   - the hook resolving to what `next(e)` resolved to;
   - the validator's `hooks:` line showing the new matcher beside the cache block's bare `turn.step`
-- [ ] 2.3 Make the `turn.complete` hook drop the live size after keeping the reading, and the `session.compact` hook keep the last live size as the stale reading and drop it, as the design describes. Verify tests cover:
+- [x] 2.3 Make the `turn.complete` hook drop the live size after keeping the reading, and the `session.compact` hook keep the last live size as the stale reading and drop it, as the design describes. Verify tests cover:
   - the spec's "Turn ends after its responses", "Turn interrupted after responses" and "Turn interrupted before any reply" scenarios;
   - "Nothing more kept": a turn of several responses appending one `state:kept` value;
   - "Compaction during a turn" keeping `512k` stale, not the previous turn's `480k`, and "Turn ends after a compaction" keeping no change;
@@ -40,14 +40,14 @@
 
 ## 3. The pill and the docs
 
-- [ ] 3.1 Draw the live size over the kept reading in `src/context/pill.tsx`, as the design's Drawing section gives it. Verify tests cover:
+- [x] 3.1 Draw the live size over the kept reading in `src/context/pill.tsx`, as the design's Drawing section gives it. Verify tests cover:
   - "Response during a turn" (`48k` then `53.3k`), "Weather during a turn" (Cloudy, 26% in the card) and "Change during a turn" (`62k`, `+14k`, the card's line);
   - "First response" and "First turn still running" with no change, and "First turn before its first response" hidden;
   - "First response after a compaction", the stale state's "Response during the turn" and "Next response after the stale state" (a stale reading restored): not dimmed, no change, no stale line;
   - "Subagent response during a turn" leaving the pill as it was;
   - every existing pill and band test passing with no new stand-in
-- [ ] 3.2 Extend `src/observe.test.tsx`: the new `turn.step` hook passes on unchanged on the main thread and a subagent, with a response or none, and the tests that list what a step writes now list the live size beside the cache. Verify the whole-session test still shows that nothing the model reads is added and that the live size is not kept with the conversation
-- [ ] 3.3 Update `README.md`:
+- [x] 3.2 Extend `src/observe.test.tsx`: the new `turn.step` hook passes on unchanged on the main thread and a subagent, with a response or none, and the tests that list what a step writes now list the live size beside the cache. Verify the whole-session test still shows that nothing the model reads is added and that the live size is not kept with the conversation
+- [x] 3.3 Update `README.md`:
   - the context pill section says the size follows each response during a turn, the change grows during the turn, the pill appears with the first response instead of at the end of the first turn, and after a compaction the next response takes the dimming away;
   - "What the mod keeps" says the size during a turn is kept only for the running session, beside the keep-warm window.
 
@@ -55,8 +55,8 @@
 
 ## 4. Check in the app
 
-- [ ] 4.1 Run `claude plugin validate .`, `claude plugin test .` and `npx -p typescript tsc -p .`, and verify all three pass, with only the two expected warnings from `validate`
-- [ ] 4.2 In the desktop app, walk through:
+- [x] 4.1 Run `claude plugin validate .`, `claude plugin test .` and `npx -p typescript tsc -p .`, and verify all three pass, with only the two expected warnings from `validate`
+- [x] 4.2 In the desktop app, walk through:
   - a new session with a long first turn: the pill appears with the first response and its size follows the app's own context panel through the turn;
   - a later long turn: the size and the change grow with each response, and the turn ends on the same size with the change since the turn before;
   - a turn that starts a subagent: its responses do not move the pill;
@@ -67,6 +67,8 @@
   - the pill in light and dark themes.
 
   Remove the variables afterwards. Verify each matches the spec, and record any mismatch as a fix task before closing this one
+
+  Walked through on 7 December 2026: every step matched the spec. The compaction during a turn was left out at the person's choice, so no variables were set: auto-compact is off in their settings, and turning it on reaches every open session. The block and pill tests and the probe's step (e) cover it.
 
 ## Workflow follow-up
 
