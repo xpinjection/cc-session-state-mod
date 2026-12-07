@@ -90,6 +90,21 @@ test('the first reading shows the size and no change', async ($, on) => {
   expect(await shown($)).toMatchObject({ size: '98.4k', change: null, isDim: false })
 })
 
+test('while the first turn runs, its response shows no size; the end of the turn shows it with no change', async ($, on) => {
+  const now = world()
+  engine(on, now)
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+
+  await $.session.start(START)
+  // The turn's first response comes back: Claude Code reports a size, and the turn goes on.
+  now.context = { tokens: 98_420, window: 266_000 }
+  await $.session.measure({ context: now.context, rateLimits: [], changed: ['context'] })
+  expect(await shown($)).toBeNull()
+
+  await $.turn.complete(TURN)
+  expect(await shown($)).toMatchObject({ size: '98.4k', change: null, isDim: false })
+})
+
 test('a turn shows what it added, and a same-size turn shows no change', async ($, on) => {
   const now = world({ context: { tokens: 48_000, window: 266_000 } })
   engine(on, now)
@@ -157,6 +172,26 @@ test('a compaction dims the size until the next response', async ($, on) => {
   now.context = { tokens: 100_000, window: 1_000_000 }
   await $.turn.complete(TURN)
 
+  expect(await shown($)).toMatchObject({ size: '100k', isDim: false, change: null })
+})
+
+test('after a compaction during a turn, a response keeps the size dimmed until the turn ends', async ($, on) => {
+  const now = world({ context: { tokens: 500_000, window: 1_000_000 } })
+  engine(on, now)
+  on('session.compact', (_, e) => ({ messages: e.messages, tokensBefore: 512_000, tokensAfter: 16_000 }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+
+  await $.session.start(START)
+  now.context = { tokens: 512_000, window: 1_000_000 }
+  await $.turn.complete(TURN)
+
+  // Claude Code compacts on its own during the next turn, whose next response then comes back.
+  await $.session.compact({ trigger: 'auto', messages: [SUMMARY] })
+  now.context = { tokens: 100_000, window: 1_000_000 }
+  await $.session.measure({ context: now.context, rateLimits: [], changed: ['context'] })
+  expect(await shown($)).toMatchObject({ size: '512k', isDim: true, change: null })
+
+  await $.turn.complete(TURN)
   expect(await shown($)).toMatchObject({ size: '100k', isDim: false, change: null })
 })
 

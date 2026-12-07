@@ -229,6 +229,114 @@ test('session.measure with a 7-day window passes on unchanged, whichever unit mo
   ])
 })
 
+test('turn.start passes on unchanged, on the main thread and a subagent', async ($, on) => {
+  figures(on)
+  const clock = mock.clock(on)
+  on('ui.invalidate', () => ({ value: undefined }))
+  agents(on)
+  const heard: unknown[] = []
+  on('turn.start', (_, e) => {
+    heard.push(e)
+    return { turnId: e.turnId }
+  })
+
+  const inputs = [
+    { text: 'Look around.', turnId: 'turn-1' },
+    { text: '', turnId: 'turn-a1', agentId: 'a1' },
+  ]
+  const results = []
+  for (const input of inputs) results.push(await $.turn.start(input))
+  await clock.advance(1_000)
+
+  expect(results).toEqual([{ turnId: 'turn-1' }, { turnId: 'turn-a1' }])
+  expect(heard).toEqual(inputs)
+})
+
+test("an event that leads the mod to write its own values waits for those writes, then passes on unchanged", async ($, on) => {
+  const world: World = { context: { tokens: 48_000, window: 266_000 }, sessionId: 'session-1' }
+  on('session.usage', () => ({ value: { startedAt: 0, context: world.context, rateLimits: [] } }))
+  on('session.id', () => ({ value: 'session-1' }))
+  on('session.model', () => ({ value: 'claude-opus-5-5' }))
+  mock.clock(on, { now: 3_600_000 })
+  on('ui.invalidate', () => ({ value: undefined }))
+  const held = store(on)
+  agents(on)
+  const written: string[] = []
+  on('state.set', { plugin: 'session-state' }, (_, e, next) => {
+    written.push(e.key)
+    return next(e)
+  })
+  const heard: unknown[] = []
+  on('session.start', (_, e) => {
+    heard.push(e)
+    return { cwd: '/engine' }
+  })
+  on('turn.step', async function* (_, e) {
+    heard.push(e)
+    return response(e)
+  })
+  on('turn.complete', (_, e) => {
+    heard.push(e)
+    return { text: `engine: ${e.answer}` }
+  })
+  on('session.measure', (_, e) => {
+    heard.push(e)
+    return { changed: [...e.changed, 'cost'] }
+  })
+  on('agent.spawn', (_, e) => {
+    heard.push(e)
+    return { model: 'engine-model', agentId: 'a1' }
+  })
+  on('session.compact', (_, e) => {
+    heard.push(e)
+    return { messages: [SUMMARY], tokensBefore: 512_000, tokensAfter: 16_000 }
+  })
+
+  /** Raises one event, which the engine beneath must hear unchanged: its result and what the mod wrote before it resolved. */
+  async function raised<R>(input: unknown, raise: () => Promise<R>) {
+    const from = written.length
+    const stored = held.writes.length
+    const result = await raise()
+    expect(heard.at(-1)).toEqual(input)
+    return {
+      result,
+      wrote: [...new Set(written.slice(from))].sort(),
+      stored: [...new Set(held.writes.slice(stored).map(write => write.key))].sort(),
+    }
+  }
+
+  const step = { turnId: 'turn-1', index: 0, model: 'claude-opus-5-5', messageCount: 3 }
+  const measurement = measured(40, 7_200_000)
+  const spawn = spawnOf('a1')
+  const agentTurn = { ...TURN, turnId: 'turn-a1', agentId: 'a1' }
+  const compaction = { trigger: 'manual', messages: [SUMMARY] } as const
+
+  expect(await raised(START, () => $.session.start(START))).toEqual({ result: { cwd: '/engine' }, wrote: ['reading'], stored: [] })
+  expect(await raised(step, () => resultOf($.turn.step(step)))).toEqual({ result: response(step), wrote: ['cache'], stored: [] })
+  world.context = { tokens: 53_300, window: 266_000 }
+  expect(await raised(TURN, () => $.turn.complete(TURN))).toEqual({ result: { text: 'engine: Done.' }, wrote: ['reading'], stored: [] })
+  expect(await raised(measurement, () => $.session.measure(measurement))).toEqual({
+    result: { changed: ['rateLimits', 'cost'] },
+    wrote: ['fiveHour', 'sevenDay'],
+    stored: ['fiveHour', 'sevenDay'],
+  })
+  expect(await raised(spawn, () => $.agent.spawn(spawn))).toEqual({
+    result: { model: 'engine-model', agentId: 'a1' },
+    wrote: ['subagents'],
+    stored: [],
+  })
+  expect(await raised(agentTurn, () => $.turn.complete(agentTurn))).toEqual({
+    result: { text: 'engine: Done.' },
+    wrote: ['subagents'],
+    stored: [],
+  })
+  expect(await raised(compaction, () => $.session.compact(compaction))).toEqual({
+    result: { messages: [SUMMARY], tokensBefore: 512_000, tokensAfter: 16_000 },
+    wrote: ['cache', 'reading'],
+    stored: [],
+  })
+})
+
 test('session.end passes on unchanged, whatever the reason', async ($, on) => {
   figures(on)
   const held = store(on)

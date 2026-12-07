@@ -693,6 +693,73 @@ export function launchRow(
 }
 
 /**
+ * The assistant row of an Agent call that started teammate `id` in the
+ * session's team: the call answers with the teammate's record, status
+ * `teammate_spawned` (the engine's AgentTeammateRecord), and its tool use
+ * names the teammate's id as any Agent call's does. Nothing in its input marks
+ * a teammate.
+ */
+export function teammateRow(id: string, name = 'scout'): SessionMessage {
+  return {
+    role: 'assistant',
+    text: '',
+    toolUses: [
+      {
+        tool_use_id: `toolu_${id}`,
+        tool: 'Agent',
+        input: { description: `Join the team as ${name}`, subagent_type: 'general-purpose', name, prompt: 'Help the team.' },
+        agentId: id,
+        result: {
+          status: 'teammate_spawned',
+          agentId: id,
+          agent_id: id,
+          teammate_id: `${name}@session`,
+          name,
+          team_name: 'session',
+          agent_type: 'general-purpose',
+          model: 'claude-opus-5-5',
+          prompt: 'Help the team.',
+        },
+        text: 'Spawned successfully.',
+      },
+    ],
+  }
+}
+
+/** A teammate as `$.agent.list()` lists it: by default `scout`, waiting for a message between its turns. */
+export function listedTeammate(fields: Partial<AgentInfo> = {}): AgentInfo {
+  return listedAgent({
+    id: 't1',
+    teammateId: 'scout@session',
+    name: 'scout',
+    description: 'Join the team as scout',
+    type: 'general-purpose',
+    status: 'idle',
+    kind: 'in_process_teammate',
+    taskStatus: 'running',
+    model: 'claude-opus-5-5',
+    ...fields,
+  })
+}
+
+/**
+ * The agent a command runs in, forked from the main conversation, as
+ * `$.agent.list()` lists it: a `local_agent` with no `parentId`, which raises
+ * no `agent.spawn` and has no Agent call in the transcript. By default running
+ * since 0, before its first token reading.
+ */
+export function forkedCommandAgent(fields: Partial<AgentInfo> = {}): AgentInfo {
+  return listedAgent({
+    id: 'fork-1',
+    description: 'Run /review',
+    type: 'general-purpose',
+    model: 'claude-opus-5-5',
+    contextWindowSize: 1_000_000,
+    ...fields,
+  })
+}
+
+/**
  * The user row of agent `id`'s task notification, as the main conversation
  * gets it while idle (transcript `a6548be4…`): its status, final context size
  * and time.
@@ -869,6 +936,8 @@ export type SubagentsSession = {
   draw: () => Promise<void>
   /** Raises an agent's start and resolves to its result. */
   spawn: (input: AgentSpawnInput) => Promise<unknown>
+  /** Raises the start of agent `id`'s turn and resolves to its result. */
+  agentTurnStart: (id: string) => Promise<unknown>
   /** Raises the end of agent `id`'s turn and resolves to its result. */
   agentTurn: (id: string) => Promise<unknown>
   /** Moves the clock on, firing the timers due. */
@@ -912,6 +981,7 @@ export function subagentsSession($: Engine, on: On, rows: readonly SessionMessag
       await ui.unmount()
     },
     spawn: input => $.agent.spawn(input),
+    agentTurnStart: id => $.turn.start({ text: '', turnId: `turn-${id}`, agentId: id }),
     agentTurn: id => $.turn.complete({ ...TURN, turnId: `turn-${id}`, agentId: id }),
     advance: ms => clock.advance(ms),
   }
@@ -922,6 +992,7 @@ export function subagentsSession($: Engine, on: On, rows: readonly SessionMessag
   on('agent.spawn', (_, e) =>
     session.isSpawnRefused ? { deny: 'no agents here' } : { model: 'claude-haiku-5-5', agentId: e.tool_use_id.replace(/^toolu_/, '') },
   )
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   return session
 }

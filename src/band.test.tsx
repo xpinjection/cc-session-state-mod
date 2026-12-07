@@ -1,8 +1,10 @@
 import type { On } from 'claude-code'
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 import { drawPill } from './band'
-import { BAND, elementsOf, kept, quiet, reading } from './testkit'
+import { BAND, elementsOf, kept, pillKeys, quiet, reading, sevenDay, store } from './testkit'
+
+const DAY = 86_400_000
 
 const SURFACES = ['terminal', 'desktop'] as const
 
@@ -121,6 +123,39 @@ test('a narrow window keeps every pill whole: it wraps the row, never the pill',
   const [pill] = elementsOf(drawn[1], el => el.props?.key === 'context')
   expect(pill?.props).toMatchObject({ flexShrink: 0 })
   expect(elementsOf(pill, el => el.type === 'Text' && el.props?.wrap !== undefined)).toHaveLength(0)
+})
+
+test("a block that cannot work out its pill leaves out only its own: the others are drawn in the band's order", async ($, on) => {
+  quiet(on)
+  mock.clock(on, { now: DAY })
+  on('ui.invalidate', () => ({ value: undefined }))
+  store(on)
+  on('session.id', () => ({ value: 'session-1' }))
+  on('state.get', { plugin: 'session-state', key: 'reading' }, () => ({ value: { value: reading(), version: 1 } }))
+  // The 5-hour block's read of what it draws from is refused.
+  on('state.get', { plugin: 'session-state', key: 'fiveHour' }, () => ({ deny: 'not now' }))
+  on('state.get', { plugin: 'session-state', key: 'sevenDay' }, () => ({ value: { value: sevenDay({ at: DAY }), version: 1 } }))
+
+  expect(await pillKeys($)).toEqual(['context', 'seven-day'])
+})
+
+test('when no block can work out its pill, the band leaves the area above the prompt to Claude Code', async ($, on) => {
+  quiet(on)
+  mock.clock(on, { now: DAY })
+  on('ui.invalidate', () => ({ value: undefined }))
+  store(on)
+  on('session.id', () => ({ value: 'session-1' }))
+  // Every block's read of what it draws from is refused.
+  on('state.get', { plugin: 'session-state' }, () => ({ deny: 'not now' }))
+  on('ui.render', { component: 'AbovePrompt' }, ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>engine</Text>
+  })
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.drawn()).toMatchObject({ type: 'Text', children: ['engine'] })
+  expect(await ui.find({ type: 'Box' })).toBeUndefined()
+  await ui.unmount()
 })
 
 /** Another mod that draws a row of its own above the prompt. */

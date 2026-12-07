@@ -83,16 +83,14 @@ const isMainAgent = (agent: AgentInfo) => agent.kind === 'local_agent' && agent.
 /** The agents that count: every agent read, then each main-conversation agent listed that no Agent call names. */
 function countedAgents(value: Subagents, list: readonly AgentInfo[]): Counted[] {
   const listed = new Map(list.map(agent => [agent.id, agent]))
-  const read = new Set(value.agents.map(record => record.id))
   const fromRecords: Counted[] = value.agents.map(record => {
     const agent = listed.get(record.id)
     return agent === undefined ? { id: record.id, record } : { id: record.id, record, listed: agent }
   })
-  const listedOnly = list
-    .filter(agent => isMainAgent(agent) && !read.has(agent.id))
+  const fromList = listedOnly(value, list)
     .sort((a, b) => a.startTime - b.startTime)
     .map(agent => ({ id: agent.id, listed: agent }))
-  return [...fromRecords, ...listedOnly]
+  return [...fromRecords, ...fromList]
 }
 
 const isActive = (agent: Counted) => agent.listed !== undefined && ACTIVE.has(agent.listed.status)
@@ -226,10 +224,20 @@ export function subagentsView(
 }
 
 /**
+ * The main-conversation agents the list shows that no Agent call names,
+ * active or ended: each counts only while listed, so its end and its leaving
+ * the list reach no hook.
+ */
+export function listedOnly(value: Subagents, list: readonly AgentInfo[]): AgentInfo[] {
+  const read = new Set(value.agents.map(record => record.id))
+  return list.filter(agent => isMainAgent(agent) && !read.has(agent.id))
+}
+
+/**
  * When the pill should be drawn again, in milliseconds from `now`: every 5
- * seconds while an agent that counts is active, or while one has ended with
- * no end held (listed as ended, or its last turn less than a minute ago);
- * otherwise never.
+ * seconds while an agent that counts is active, while one has ended with no
+ * end held (listed as ended, or its last turn less than a minute ago), or
+ * while the list shows one that no Agent call names; otherwise never.
  */
 export function nextRead(value: Subagents, list: readonly AgentInfo[], now: number): number | null {
   const counted = countedAgents(value, list)
@@ -239,5 +247,6 @@ export function nextRead(value: Subagents, list: readonly AgentInfo[], now: numb
     const endedAt = value.endedAt[agent.id]
     return endedAt !== undefined && now - endedAt < AWAIT_END
   }
-  return counted.some(agent => isActive(agent) || isAwaited(agent)) ? TICK : null
+  const isWatched = counted.some(agent => isActive(agent) || isAwaited(agent)) || listedOnly(value, list).length > 0
+  return isWatched ? TICK : null
 }

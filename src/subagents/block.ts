@@ -7,14 +7,14 @@ import type { AgentInfo, EngineInterface, On, SessionMessage, Timer } from 'clau
 import type { SubagentRecord, Subagents } from '../../types'
 import { resetPage } from './page'
 import { applyRows, foldListed, isSameAgents } from './transcript'
-import { nextRead } from './view'
+import { listedOnly, nextRead } from './view'
 
 const SUBAGENTS = { plugin: 'session-state', key: 'subagents' } as const
 
 /** The most rows one read asks for: the engine's own limit. */
 const FULL_READ = 4096
 
-/** How long after a spawn the pill is drawn again, so the list holds the new agent. */
+/** How long after a spawn, or a subagent's turn start, the pill is drawn again, so the list holds the new agent. */
 const AFTER_SPAWN = 1_000
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
@@ -180,10 +180,25 @@ async function listedAgents($: EngineInterface): Promise<AgentInfo[] | null> {
 }
 
 /**
+ * What the last read found of the listed agents that no Agent call names, by
+ * id and status (listedOnlyKey); none before the first read, as the pill has
+ * drawn none of them.
+ */
+let lastListedOnly = '[]'
+
+/** The listed agents no Agent call names, by id and status, in a form two reads compare. */
+function listedOnlyKey(value: Subagents, list: readonly AgentInfo[]): string {
+  const shown = listedOnly(value, list).map(agent => `${agent.id}:${agent.status}`)
+  return JSON.stringify(shown.sort())
+}
+
+/**
  * The timer's work: reads the transcript on, folds in what the list shows of
  * the ended agents, and sets the session value when that changed it. It
- * redraws, which sets the next timer, when the agents changed or one is
- * still watched (active, or its end awaited); a read that finds nothing new
+ * redraws, which sets the next timer, when the agents changed, when the
+ * listed agents no Agent call names changed (one ended, or left the list,
+ * which no hook hears), or when one is still watched (active, its end
+ * awaited, or listed with no Agent call); a read that finds nothing new
  * changes nothing on screen, so it draws nothing.
  */
 export async function readOn($: EngineInterface) {
@@ -198,7 +213,11 @@ export async function readOn($: EngineInterface) {
       agents: list === null ? read.agents : foldListed(read.agents, list, latest.endedAt),
       startedIds: withStarted(latest.startedIds, listedIds),
     }))
-    if (!isSameAgents(after.agents, before?.agents ?? [])) {
+    // A list that cannot be read tells nothing of those agents.
+    const listedKey = list === null ? lastListedOnly : listedOnlyKey(after, list)
+    const isListedChanged = listedKey !== lastListedOnly
+    lastListedOnly = listedKey
+    if (!isSameAgents(after.agents, before?.agents ?? []) || isListedChanged) {
       redraw($)
       return
     }
@@ -234,6 +253,20 @@ export function registerSubagentsBlock(on: On) {
           startedIds: agentId === undefined ? value.startedIds : withStarted(value.startedIds, [agentId]),
         }))
       }
+      armRead($, AFTER_SPAWN, await $.clock.now())
+    } catch {
+      // The pill keeps what it has.
+    }
+    return result
+  })
+
+  // A subagent's turn starts: read on a second later, once the list holds it.
+  // An agent a command runs in, forked from the main conversation, raises no
+  // `agent.spawn` and has no Agent call: this is how the block learns of it.
+  // The event passes on first and resolves as it did, whatever happens after.
+  on('turn.start', { agentId: /./ }, async ($, e, next) => {
+    const result = await next(e)
+    try {
       armRead($, AFTER_SPAWN, await $.clock.now())
     } catch {
       // The pill keeps what it has.

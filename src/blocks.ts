@@ -8,14 +8,20 @@ import { fiveHourPill } from './five-hour/pill'
 import { sevenDayPill } from './seven-day/pill'
 import { subagentsPill } from './subagents/pill'
 
-/** The pills of the blocks that have something to show, in the band's order. */
+/**
+ * The pills of the blocks that have something to show, in the band's order. A
+ * block that cannot work out its pill, such as when a read it makes is
+ * refused, has none, and every other block's pill is drawn as it would be.
+ * Each block is called by name: `$` may not be passed to a function held in a
+ * list.
+ */
 export async function blockPills($: EngineInterface, ui: DesktopUi): Promise<Pill[]> {
   const pills = [
-    await contextPill($, ui),
-    await fiveHourPill($, ui),
-    await sevenDayPill($, ui),
-    await cachePill($, ui),
-    await subagentsPill($, ui),
+    await contextPill($, ui).catch(() => null),
+    await fiveHourPill($, ui).catch(() => null),
+    await sevenDayPill($, ui).catch(() => null),
+    await cachePill($, ui).catch(() => null),
+    await subagentsPill($, ui).catch(() => null),
   ]
   return pills.filter(pill => pill !== null)
 }

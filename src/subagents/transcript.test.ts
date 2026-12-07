@@ -1,7 +1,7 @@
 import type { SessionMessage } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 
-import { launchRow, listedAgent, notificationRow, subagent, textRow } from '../testkit'
+import { launchRow, listedAgent, notificationRow, subagent, teammateRow, textRow } from '../testkit'
 import { applyRows, foldListed, notificationsOf } from './transcript'
 
 /** A foreground Agent call that ran to completion, shaped as in transcript `82ad51ab…`. */
@@ -118,6 +118,11 @@ test('a refused call and a remote launch start no agent and are not counted', ()
     ],
   }
   expect(applyRows([], [refused, remote])).toEqual([])
+})
+
+test('an Agent call that started a teammate starts no subagent', () => {
+  expect(applyRows([], [teammateRow('t1')])).toEqual([])
+  expect(applyRows([], [teammateRow('t1'), launchRow('a1')]).map(record => record.id)).toEqual(['a1'])
 })
 
 test('an Agent call that errored after starting reads as failed', () => {

@@ -33,9 +33,9 @@ const at = (hour: number, minute: number, second = 0) => new Date(2026, 11, 6, h
 /**
  * A session at 14:40 whose 1-hour cache expires at 15:30, with a kept value
  * of a conversation that has replied. Claude Code moves the expiry after each
- * fork that read the cache, as it does.
+ * fork that read the cache, as it does, unless `renews` is false.
  */
-function session(on: On, kept: Cache | null = cache({ model: OPUS })) {
+function session(on: On, kept: Cache | null = cache({ model: OPUS }), renews = true) {
   const world: CacheWorld = { promptCache: promptCache({ expiresAt: at(15, 30) }), model: OPUS, sessionId: 'session-1' }
   cacheEngine(on, world)
   const clock = mock.clock(on, { now: at(14, 40) })
@@ -48,7 +48,7 @@ function session(on: On, kept: Cache | null = cache({ model: OPUS })) {
   on('command.run', (_, e) => ({ text: `ran /${e.command} ${e.args}` }))
   on('session.compact', (_, e) => ({ messages: e.messages, tokensBefore: 512_000, tokensAfter: 16_000 }))
   if (kept !== null) restoredKept(on, kept)
-  const fork = forks(on, { world, clock })
+  const fork = forks(on, renews ? { world, clock } : undefined)
   return { world, clock, fork, redraws }
 }
 
@@ -85,6 +85,16 @@ function heldWarming(on: On, value: unknown) {
 function warmingWrites(on: On) {
   const writes: { lasts: unknown; value: unknown }[] = []
   on('state.set', { plugin: 'session-state', key: 'warming' }, (_, e, next) => {
+    writes.push({ lasts: e.lasts, value: e.value })
+    return next(e)
+  })
+  return writes
+}
+
+/** Records every write of the kept cache value: its value and `lasts`. */
+function cacheWrites(on: On) {
+  const writes: { lasts: unknown; value: unknown }[] = []
+  on('state.set', { plugin: 'session-state', key: 'cache' }, (_, e, next) => {
     writes.push({ lasts: e.lasts, value: e.value })
     return next(e)
   })
@@ -500,6 +510,74 @@ test('a ping whose result cannot be written leaves warming on, and the next goes
   expect(await warmLines($)).toEqual(['Warming until 22:40 · next ping at 16:10', 'No ping yet'])
   await clock.set(at(16, 10))
   expect(fork.calls).toHaveLength(2)
+})
+
+// ---- A ping result that cannot be recorded
+
+test('a busy ping whose retry cannot be recorded sends no further ping of the window before the expiry', async ($, on) => {
+  let isWriteRefused = false
+  let refusals = 0
+  on('state.set', { plugin: 'session-state', key: 'warming' }, (_, e, next) => {
+    if (!isWriteRefused) return next(e)
+    refusals += 1
+    // Should pings go on regardless, the fourth is held, so the test ends.
+    if (refusals >= 3) fork.isHeld = true
+    return { deny: 'not now' }
+  })
+  const { clock, fork } = session(on)
+  fork.answer = { kind: 'api-error', status: 529 }
+  await press($, 'warm')
+  isWriteRefused = true
+  await clock.set(at(15, 20))
+  expect(fork.calls).toHaveLength(1)
+  await clock.set(at(15, 21))
+  expect(fork.calls).toHaveLength(1)
+  await clock.set(at(15, 30))
+  expect(fork.calls).toHaveLength(1)
+})
+
+// ---- A ping renews the kept expiry
+
+test('a warm ping moves the kept expiry and lifetime to Claude Code\'s, and leaves the rest of the kept value as it was', async ($, on) => {
+  const miss = { turnId: 'turn-1', causes: ['tools_changed' as const], written: 741_000 }
+  const kept = cache({ model: OPUS, miss, expiresAt: at(15, 30), ttl: '1h' })
+  const writes = cacheWrites(on)
+  const { clock } = session(on, kept)
+  await press($, 'warm')
+  await clock.set(at(15, 20))
+  expect(writes).toEqual([{ lasts: 'transcript', value: { ...kept, expiresAt: at(16, 20), ttl: '1h' } }])
+})
+
+test('after a restart, the pill shows the time left the last warm ping gave', async ($, on) => {
+  // A restart: the warming value is work of the process and does not come back.
+  let isRestarted = false
+  on('state.get', { plugin: 'session-state', key: 'warming' }, (_, e, next) =>
+    isRestarted ? { value: { value: null, version: 0 } } : next(e),
+  )
+  const { world, clock } = session(on, cache({ model: OPUS, expiresAt: at(15, 30), ttl: '1h' }))
+  await press($, 'warm')
+  await clock.set(at(15, 20))
+
+  // The restarted process: Claude Code reports no cache until the next response.
+  isRestarted = true
+  world.promptCache = undefined
+  await clock.set(at(15, 50))
+  const shown = await cacheShown($)
+  expect(shown).toMatchObject({ text: '30 min', warming: false })
+  expect(shown?.card).toEqual([
+    'Cache warm until 16:20 · 1-hour lifetime',
+    'If it lapses, the next message writes 741k again',
+    'As the last response left it',
+  ])
+})
+
+test('a warm ping that did not move Claude Code\'s expiry past the kept one writes no kept value', async ($, on) => {
+  const writes = cacheWrites(on)
+  const { clock, fork } = session(on, cache({ model: OPUS, expiresAt: at(15, 30), ttl: '1h' }), false)
+  await press($, 'warm')
+  await clock.set(at(15, 20))
+  expect(fork.calls).toHaveLength(1)
+  expect(writes).toEqual([])
 })
 
 test('a check whose stop cannot be written leaves the band drawn, and the next drawing stops warming', async ($, on) => {

@@ -1,6 +1,6 @@
 // The main conversation's agents as its transcript holds them: each Agent call
-// that started an agent, with its end where a completed record or a task
-// notification gives one. Pure: rows in, records out.
+// that started an agent, not a teammate, with its end where a completed record
+// or a task notification gives one. Pure: rows in, records out.
 import type { AgentInfo, SessionMessage } from 'claude-code'
 
 import type { SubagentEnd, SubagentRecord } from '../../types'
@@ -20,13 +20,17 @@ function count(value: unknown): number | null {
 
 const text = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null)
 
-/** One Agent call's agent, or null when it started none (refused, or launched remotely). */
+/**
+ * One Agent call's agent, or null when it started none that counts: refused,
+ * launched remotely, or a teammate. Nothing in the call's input marks a
+ * teammate; only its answer does.
+ */
 function fromCall(use: SessionMessage['toolUses'][number]): { record: SubagentRecord; end: EndRead | null } | null {
   if (!AGENT_TOOLS.has(use.tool)) return null
   const id = text(use.agentId)
   if (id === null) return null
   const result = isRecord(use.result) ? use.result : {}
-  if (result.status === 'remote_launched') return null
+  if (result.status === 'remote_launched' || result.status === 'teammate_spawned') return null
   const record: SubagentRecord = {
     id,
     type: text(result.agentType) ?? text(use.input.subagent_type) ?? 'general-purpose',

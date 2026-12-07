@@ -70,8 +70,8 @@ const LIFETIME: Readonly<Record<SessionPromptCache['ttl'], string>> = {
 /**
  * The figures the pill draws from: Claude Code's when it reports a cache with
  * an expiry; before that (after a restart or a resume), the expiry and
- * lifetime the last response left, kept, with the tokens it left in the
- * cache; else none.
+ * lifetime the last response or a later warm ping left, kept, with the tokens
+ * the last response left in the cache; else none.
  */
 export function drawnFigures(
   figures: SessionPromptCache | undefined,

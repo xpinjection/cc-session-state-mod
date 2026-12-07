@@ -64,8 +64,10 @@ export async function subagentsPill($: EngineInterface, ui: DesktopUi): Promise<
     armRead($, 0)
     return null
   }
-  // No agent yet: hidden, with no other call.
-  if (value.agents.length === 0 && !value.hasSpawned && value.isRead) return null
+  // No agent yet: hidden, with no other call. An agent with no Agent call and
+  // no spawn, such as a command's forked one, is in `startedIds` once a read
+  // found it listed.
+  if (value.agents.length === 0 && !value.hasSpawned && value.isRead && value.startedIds.length === 0) return null
 
   const list = await listed($)
   const now = await $.clock.now()

@@ -7,7 +7,7 @@
 import type { EngineInterface, ModelForkResult, SessionPromptCache, Timer } from 'claude-code'
 
 import type { Cache, Warming, WarmingStop } from '../../types'
-import { currentCache } from './kept'
+import { currentCache, keepCache } from './kept'
 
 const WARMING = { plugin: 'session-state', key: 'warming' } as const
 
@@ -237,7 +237,11 @@ let isPinging = false
 /** The expiry the last answered ping was sent for, and its window (WarmCheck). */
 let pingedFor: PingedFor | null = null
 
-/** The window the person stopped, by `armedAt`: it sends no ping even when the stop could not be written. */
+/**
+ * The window stopped in this process, by `armedAt`: by the person, or by a
+ * ping result that could not be recorded. It sends no ping even though its
+ * stop is not written.
+ */
 let stoppedWindow: number | null = null
 
 /** The session whose end this module copy heard: none of its windows sets a timer or pings again. */
@@ -327,10 +331,18 @@ async function replaceWarming($: EngineInterface, expected: WarmingOn, value: Wa
  * one ping. Right before the fork the window is read again, so a stop, a
  * compaction, a model switch or the session's end since the check sends
  * nothing.
+ *
+ * A result other than warm that is not recorded would leave the same ping
+ * due at once, sent again and again until the cache expires: that window
+ * sends no further ping in this process (isLive), as after a stop that could
+ * not be written. A warm one needs no stop: `pingedFor` keeps its expiry from
+ * being pinged twice.
  */
 async function ping($: EngineInterface, warming: WarmingOn) {
   if (isPinging) return
   isPinging = true
+  let back: Readback | null = null
+  let isRecorded = false
   try {
     const current = await currentWarming($)
     const isSame = current?.state === 'on' && current.armedAt === warming.armedAt && isLive(current)
@@ -342,20 +354,44 @@ async function ping($: EngineInterface, warming: WarmingOn) {
     } catch {
       result = null
     }
-    const back = readback(result)
+    back = readback(result)
     const now = await $.clock.now()
-    const expiresAt = (await $.session.usage()).promptCache?.expiresAt
+    const figures = (await $.session.usage()).promptCache
+    const expiresAt = figures?.expiresAt
     if (back.kind === 'warm' && sentFor !== undefined) pingedFor = { armedAt: warming.armedAt, expiresAt: sentFor }
+    if (back.kind === 'warm') await renewKept($, figures)
     const held = await currentWarming($)
     if (held?.state === 'on' && held.armedAt === warming.armedAt) {
       await holdWarming($, afterPing(held, back, now, expiresAt))
+      isRecorded = true
     }
   } catch {
     // The value stays as it was; the next check reads it again.
   } finally {
     isPinging = false
   }
+  if (!isRecorded && back !== null && back.kind !== 'warm') stoppedWindow = warming.armedAt
   await armPing($)
+}
+
+/**
+ * After a ping that found the cache warm: the kept value takes the expiry and
+ * lifetime from Claude Code's `figures` after the fork, when that expiry is
+ * later than the kept one, so a restart or a resume shows what the ping gave.
+ * Nothing else changes, since a ping is not one of the conversation's
+ * requests. The kept value is read again right before, and written through
+ * `keepCache`, so it stays with the conversation. A failure leaves it as it
+ * was.
+ */
+async function renewKept($: EngineInterface, figures: SessionPromptCache | undefined) {
+  try {
+    if (figures?.expiresAt === undefined) return
+    const kept = await currentCache($)
+    if (kept === null || (kept.expiresAt !== null && figures.expiresAt <= kept.expiresAt)) return
+    await keepCache($, { ...kept, expiresAt: figures.expiresAt, ttl: figures.ttl })
+  } catch {
+    // The kept expiry stays as it was.
+  }
 }
 
 /** A press on `keep warm 8h`: arms the window from now. A write that fails changes nothing. */

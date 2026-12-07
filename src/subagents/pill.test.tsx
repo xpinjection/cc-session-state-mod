@@ -9,7 +9,10 @@ import {
   cacheEngine,
   elementsOf,
   fiveHour,
+  launchRow,
   listedAgent,
+  listedTeammate,
+  notificationRow,
   pillKeys,
   promptCache,
   quiet,
@@ -18,7 +21,9 @@ import {
   store,
   subagent,
   subagents,
+  subagentsSession,
   subagentsShown,
+  teammateRow,
 } from '../testkit'
 import { registerSubagentsBlock } from './block'
 import { ROBOT_ALT, TINT } from './icon'
@@ -149,6 +154,21 @@ test('seven agents with two active show the robot, 7 and 2 active, in the pill t
 test('with none active, the pill shows the count alone', async ($, on) => {
   alone(on)
   holding(on, subagents({ agents: [subagent({ end: 'completed', tookMs: MIN })] }))
+  expect((await subagentsShown($))?.texts).toEqual(['1'])
+})
+
+test("a teammate's Agent call does not count, while the teammate waits between its turns or runs", async ($, on) => {
+  const session = subagentsSession($, on, [teammateRow('t1'), launchRow('a1'), notificationRow('a1', 'completed', 40_000, 9_000)], NOW)
+  await session.draw()
+  await session.advance(0)
+  expect((await subagentsShown($))?.texts).toEqual(['1'])
+
+  session.held.list = [listedTeammate({ id: 't1', startTime: NOW - MIN })]
+  const shown = await subagentsShown($)
+  expect(shown?.texts).toEqual(['1'])
+  expect(shown?.card[0]?.text).toBe('1 subagent')
+
+  session.held.list = [listedTeammate({ id: 't1', status: 'running', startTime: NOW - MIN })]
   expect((await subagentsShown($))?.texts).toEqual(['1'])
 })
 

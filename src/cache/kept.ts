@@ -1,6 +1,7 @@
 // What the cache block keeps of the main conversation's prompt cache, kept
 // with the conversation: its check, its read and its one write. Apart from
-// block.ts so that warm.ts reads it too without the two importing each other.
+// block.ts so that warm.ts reads it too, and writes it after a warm ping,
+// without the two importing each other.
 import type { EngineInterface } from 'claude-code'
 
 import type { Cache, CacheMiss } from '../../types'

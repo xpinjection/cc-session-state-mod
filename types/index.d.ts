@@ -69,13 +69,14 @@ export type Cache = {
   /** True when a main-thread compaction came after that request. */
   compacted: boolean
   /**
-   * When the cache expires, as Claude Code reported it after that request, in
-   * `$.clock.now()`'s milliseconds; null when it reported none, or the value
-   * was restored into a rewind or a branch. Drawn from only while Claude Code
-   * reports nothing (after a restart or a resume).
+   * When the cache expires, as Claude Code reported it after that request or
+   * after a later keep-warm ping that found the cache warm and moved the
+   * expiry on, in `$.clock.now()`'s milliseconds; null when it reported none,
+   * or the value was restored into a rewind or a branch. Drawn from only while
+   * Claude Code reports nothing (after a restart or a resume).
    */
   expiresAt: number | null
-  /** The cache's lifetime as Claude Code reported it after that request; null with `expiresAt`. */
+  /** The cache's lifetime as Claude Code reported it with `expiresAt`; null with `expiresAt`. */
   ttl: '5m' | '1h' | null
   /**
    * True once a main-thread response of the conversation ended its turn with
