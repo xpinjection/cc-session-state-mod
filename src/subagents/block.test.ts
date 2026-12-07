@@ -72,7 +72,7 @@ test('a resumed conversation that ran five agents shows 5, each as the transcrip
 
   expect(shown?.texts).toEqual(['5'])
   expect(shown?.card[0]?.text).toBe('5 subagents')
-  expect(shown?.card.filter(line => line.text === 'Explore · Haiku 5.5 · took 9 s · 40k')).toHaveLength(5)
+  expect(shown?.card.filter(line => line.text === 'Explore · Haiku 5.5 · ✓ 9 s · 40k')).toHaveLength(5)
 })
 
 test('a compaction in a running process still counts the five agents read before it', async ($, on) => {
@@ -188,7 +188,7 @@ test('after a restart, the agents read from the transcript have no open button',
   expect(session.value()?.startedIds).toEqual([])
   const shown = await subagentsShown($)
   expect(shown?.texts).toEqual(['2'])
-  expect(shown?.card.filter(line => line.button !== undefined)).toEqual([])
+  expect(shown?.card.filter(line => line.buttons !== undefined)).toEqual([])
 })
 
 test('a spawn the engine refuses does not mark the session', async ($, on) => {

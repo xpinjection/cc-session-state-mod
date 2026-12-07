@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { launchRow, listedAgent, subagent, subagents, textRow } from '../testkit'
 import { applyRows } from './transcript'
-import { TICK, nextRead, subagentsView } from './view'
+import { FIRST_PAGE, PAGE_SIZE, TICK, nextRead, pageShown, subagentsView } from './view'
 
 const SEC = 1_000
 const MIN = 60 * SEC
@@ -17,6 +17,9 @@ const endedAgents = (n: number) =>
   Array.from({ length: n }, (_, i) => subagent({ id: `a${i + 1}`, description: `Task ${i + 1}`, end: 'completed', tookMs: MIN, tokens: 40_000 }))
 
 const texts = (view: ReturnType<typeof subagentsView>) => view?.card.map(line => line.text)
+
+/** The ids of `endedAgents(n)`: `a1`…`an`. */
+const idsOf = (n: number) => endedAgents(n).map(agent => agent.id)
 
 test('a session with no agent shows no pill', () => {
   expect(subagentsView(subagents(), [], NOW)).toBeNull()
@@ -81,34 +84,153 @@ test('an agent held waiting on work of its own counts as active', () => {
   expect(subagentsView(value, [listedAgent({ status: 'pending' })], NOW)?.active).toBe(1)
 })
 
-test('with room for every agent, the card lists the active ones newest first, then the ended ones, newest first', () => {
-  const value = subagents({ agents: [...endedAgents(5), subagent({ id: 'r1', description: 'Older run' }), subagent({ id: 'r2', description: 'Newer run' })] })
+/** The card's task lines: the dim descriptions, which name each agent shown. */
+const tasks = (view: ReturnType<typeof subagentsView>) =>
+  view?.card.filter(line => line.isDim === true && line.turns === undefined).map(line => line.text)
+
+/** The card's page line, if any: its text and its buttons. */
+const pageLineOf = (view: ReturnType<typeof subagentsView>) => view?.card.find(line => line.turns !== undefined)
+
+test('with room for every agent, the card lists the active ones newest first, then the ended ones, newest first, and no page line', () => {
+  const value = subagents({ agents: [...endedAgents(3), subagent({ id: 'r1', description: 'Older run' }), subagent({ id: 'r2', description: 'Newer run' })] })
   const list = [
     listedAgent({ id: 'r1', description: 'Older run', startTime: NOW - 2 * MIN }),
     listedAgent({ id: 'r2', description: 'Newer run', startTime: NOW - MIN }),
   ]
-  const card = texts(subagentsView(value, list, NOW)) ?? []
+  const view = subagentsView(value, list, NOW)
 
-  expect(card[0]).toBe('7 subagents · 2 active')
-  expect(card.filter(line => !line.startsWith('Explore') && line !== card[0])).toEqual([
-    'Newer run',
-    'Older run',
-    'Task 5',
-    'Task 4',
-    'Task 3',
-    'Task 2',
-    'Task 1',
-  ])
-  expect(card.some(line => line.includes('earlier'))).toBe(false)
+  expect(view?.card[0]?.text).toBe('5 subagents · 2 active')
+  expect(tasks(view)).toEqual(['Newer run', 'Older run', 'Task 3', 'Task 2', 'Task 1'])
+  expect(pageLineOf(view)).toBeUndefined()
+  expect(texts(view)?.some(line => line.includes(' of '))).toBe(false)
 })
 
-test('with more ended agents than shown, the card ends with how many earlier ones it leaves out', () => {
+test('with more agents than a page, the first page shows the active one and the four ended agents that started last, then 1–5 of 9', () => {
   const value = subagents({ agents: [...endedAgents(8), subagent({ id: 'r1', description: 'Running' })] })
-  const card = texts(subagentsView(value, [listedAgent({ id: 'r1' })], NOW)) ?? []
+  const view = subagentsView(value, [listedAgent({ id: 'r1', description: 'Running' })], NOW)
 
-  expect(card[0]).toBe('9 subagents · 1 active')
-  expect(card.filter(line => line.startsWith('Task') || line === 'Running')).toEqual(['Running', 'Task 8', 'Task 7', 'Task 6', 'Task 5', 'Task 4'])
-  expect(card.at(-1)).toBe('… 3 earlier')
+  expect(view?.card[0]?.text).toBe('9 subagents · 1 active')
+  expect(tasks(view)).toEqual(['Running', 'Task 8', 'Task 7', 'Task 6', 'Task 5'])
+  expect(view?.card.at(-1)).toEqual({ text: '1–5 of 9', isDim: true, turns: [{ label: 'older', page: 1 }] })
+  expect(texts(view)?.some(line => line.includes('earlier'))).toBe(false)
+})
+
+test('twelve agents: the first page offers older, a middle page newer then older, the last page newer alone', () => {
+  const value = subagents({ agents: endedAgents(12) })
+  const first = subagentsView(value, [], NOW)
+  const middle = subagentsView(value, [], NOW, { page: 1, seen: idsOf(12) })
+  const last = subagentsView(value, [], NOW, { page: 2, seen: idsOf(12) })
+
+  expect(PAGE_SIZE).toBe(5)
+  expect(first?.page).toBe(0)
+  expect(tasks(first)).toEqual(['Task 12', 'Task 11', 'Task 10', 'Task 9', 'Task 8'])
+  expect(pageLineOf(first)).toEqual({ text: '1–5 of 12', isDim: true, turns: [{ label: 'older', page: 1 }] })
+
+  expect(middle?.page).toBe(1)
+  expect(tasks(middle)).toEqual(['Task 7', 'Task 6', 'Task 5', 'Task 4', 'Task 3'])
+  expect(pageLineOf(middle)).toEqual({
+    text: '6–10 of 12',
+    isDim: true,
+    turns: [
+      { label: 'newer', page: 0 },
+      { label: 'older', page: 2 },
+    ],
+  })
+
+  expect(last?.page).toBe(2)
+  expect(tasks(last)).toEqual(['Task 2', 'Task 1'])
+  expect(pageLineOf(last)).toEqual({ text: '11–12 of 12', isDim: true, turns: [{ label: 'newer', page: 1 }] })
+  // Every page keeps the heading first and the page line last.
+  for (const view of [first, middle, last]) {
+    expect(view?.card[0]?.text).toBe('12 subagents')
+    expect(view?.card.at(-1)?.turns).toBeDefined()
+  }
+})
+
+test('with more than five active agents, the oldest active ones open the second page, ahead of the ended ones', () => {
+  const running = Array.from({ length: 7 }, (_, i) => subagent({ id: `r${i + 1}`, description: `Run ${i + 1}` }))
+  const list = running.map((agent, i) => listedAgent({ id: agent.id, description: `Run ${i + 1}`, startTime: NOW - (8 - i) * MIN }))
+  const value = subagents({ agents: [...endedAgents(3), ...running] })
+  const seen = value.agents.map(agent => agent.id)
+
+  const first = subagentsView(value, list, NOW)
+  const second = subagentsView(value, list, NOW, { page: 1, seen })
+
+  expect(first?.card[0]?.text).toBe('10 subagents · 7 active')
+  expect(tasks(first)).toEqual(['Run 7', 'Run 6', 'Run 5', 'Run 4', 'Run 3'])
+  expect(second?.card[0]?.text).toBe('10 subagents · 7 active')
+  expect(tasks(second)).toEqual(['Run 2', 'Run 1', 'Task 3', 'Task 2', 'Task 1'])
+  expect(pageLineOf(second)?.text).toBe('6–10 of 10')
+})
+
+test('a last page of one agent reads 11 of 11, with newer alone', () => {
+  const view = subagentsView(subagents({ agents: endedAgents(11) }), [], NOW, { page: 2, seen: idsOf(11) })
+  expect(tasks(view)).toEqual(['Task 1'])
+  expect(pageLineOf(view)).toEqual({ text: '11 of 11', isDim: true, turns: [{ label: 'newer', page: 1 }] })
+})
+
+test('five agents or fewer: all of them and no page line', () => {
+  const view = subagentsView(subagents({ agents: endedAgents(5) }), [], NOW, { page: 3, seen: idsOf(5) })
+  expect(view?.page).toBe(0)
+  expect(tasks(view)).toEqual(['Task 5', 'Task 4', 'Task 3', 'Task 2', 'Task 1'])
+  expect(pageLineOf(view)).toBeUndefined()
+})
+
+test('the page shown: the one held, the first once an agent not counted before counts, the last once fewer count than it needs', () => {
+  const twelve = idsOf(12)
+  expect(pageShown({ page: 1, seen: twelve }, twelve)).toBe(1)
+  expect(pageShown({ page: 2, seen: twelve }, [...twelve, 'new'])).toBe(0)
+  expect(pageShown({ page: 2, seen: twelve }, twelve.slice(0, 8))).toBe(1)
+  expect(pageShown({ page: 2, seen: twelve }, twelve.slice(0, 3))).toBe(0)
+  expect(pageShown(FIRST_PAGE, twelve)).toBe(0)
+  // One agent leaves as a new one starts: the count holds, and the new agent still brings the first page.
+  expect(pageShown({ page: 2, seen: twelve }, [...twelve.slice(1), 'new'])).toBe(0)
+
+  // Ten agents read and two that only Claude Code lists, which then leave its list.
+  const read = endedAgents(10)
+  const listedOnly = [
+    listedAgent({ id: 'p1', description: 'Plugin task 1', status: 'completed', startTime: NOW - 2 * MIN }),
+    listedAgent({ id: 'p2', description: 'Plugin task 2', status: 'completed', startTime: NOW - MIN }),
+  ]
+  const before = subagentsView(subagents({ agents: read }), listedOnly, NOW, { page: 2, seen: [...idsOf(10), 'p1', 'p2'] })
+  expect(pageLineOf(before)?.text).toBe('11–12 of 12')
+  const fewer = subagentsView(subagents({ agents: read }), [], NOW, { page: 2, seen: before?.seen ?? [] })
+  expect(fewer?.page).toBe(1)
+  expect(pageLineOf(fewer)?.text).toBe('6–10 of 10')
+  expect(tasks(fewer)).toEqual(['Task 5', 'Task 4', 'Task 3', 'Task 2', 'Task 1'])
+  // What was seen stays seen while they are out of the list.
+  expect(fewer?.seen).toEqual(expect.arrayContaining(['p1', 'p2']))
+
+  // They come back, as when one read of the list failed: not new, so the page holds.
+  const back = subagentsView(subagents({ agents: read }), listedOnly, NOW, { page: fewer?.page ?? 0, seen: fewer?.seen ?? [] })
+  expect(back?.page).toBe(1)
+  expect(pageLineOf(back)?.text).toBe('6–10 of 12')
+})
+
+test("the card is wide enough for the widest agent's line beside its button, the same on every page, up to 100 cells", () => {
+  // Short lines keep the least width.
+  expect(subagentsView(subagents({ agents: endedAgents(3) }), [], NOW)?.cardWidth).toBe(64)
+
+  // An active plugin agent with a long type: `feature-dev:code-architect · Sonnet 5.5 · ● 12 min · 138k (69%)`, 63 characters.
+  const long = subagent({ id: 'arch', type: 'feature-dev:code-architect', model: 'claude-sonnet-5-5' })
+  const listed = listedAgent({
+    id: 'arch',
+    type: 'feature-dev:code-architect',
+    model: 'claude-sonnet-5-5',
+    startTime: NOW - 12 * MIN,
+    tokenCount: 138_000,
+    contextWindowSize: 200_000,
+  })
+  const value = subagents({ agents: [...endedAgents(7), long] })
+  const first = subagentsView(value, [listed], NOW)
+  expect(first?.card[1]?.text).toBe('feature-dev:code-architect · Sonnet 5.5 · ● 12 min · 138k (69%)')
+  expect(first?.cardWidth).toBe(76)
+  // The second page does not show that agent, and keeps its width.
+  expect(subagentsView(value, [listed], NOW, { page: 1, seen: value.agents.map(agent => agent.id) })?.cardWidth).toBe(76)
+
+  // A line past the most wraps rather than widening the card further.
+  const huge = subagent({ id: 'huge', type: 'x'.repeat(120), end: 'completed', tookMs: MIN })
+  expect(subagentsView(subagents({ agents: [huge] }), [], NOW)?.cardWidth).toBe(100)
 })
 
 test('one agent reads as 1 subagent', () => {
@@ -126,7 +248,7 @@ test("an active agent's line gives type, model, time and context size, then its 
   const view = subagentsView(value, [agent], NOW)
 
   expect(view?.card.slice(1)).toEqual([
-    { text: 'Explore · Haiku 5.5 · 2 min · 38k (19%)', openId: 'agent-1' },
+    { text: 'Explore · Haiku 5.5 · ● 2 min · 38k (19%)', openId: 'agent-1' },
     { text: 'Find the agent API', isDim: true },
     { text: 'Reading the types', isDim: true },
   ])
@@ -138,38 +260,38 @@ test('a progress label that repeats the description is shown once', () => {
   expect(texts(view)?.filter(line => line.includes('Find the agent API'))).toHaveLength(1)
 })
 
-test("an ended agent's line gives how long it took and its last context size", () => {
+test("an ended agent's line gives how long it took, with no word before a completed run's time, and its last context size", () => {
   const value = subagents({
     agents: [subagent({ type: 'web-fetch', description: 'Fetch reference gauge SVG code', end: 'completed', tookMs: 61_000, tokens: 64_655 })],
   })
   expect(subagentsView(value, [], NOW)?.card.slice(1)).toEqual([
-    { text: 'web-fetch · Haiku 5.5 · took 1 min · 64.7k' },
+    { text: 'web-fetch · Haiku 5.5 · ✓ 1 min · 64.7k' },
     { text: 'Fetch reference gauge SVG code', isDim: true },
   ])
 })
 
 test('a model id of another form is shown as given', () => {
   const value = subagents({ agents: [subagent({ model: 'gpt-5', end: 'completed', tookMs: 5 * SEC })] })
-  expect(texts(subagentsView(value, [], NOW))?.[1]).toBe('Explore · gpt-5 · took 5 s')
+  expect(texts(subagentsView(value, [], NOW))?.[1]).toBe('Explore · gpt-5 · ✓ 5 s')
 })
 
 test('an active agent started 45 seconds ago has run 45 s', () => {
   const view = subagentsView(subagents({ agents: [subagent()] }), [listedAgent({ startTime: NOW - 45 * SEC })], NOW)
-  expect(texts(view)?.[1]).toBe('Explore · Haiku 5.5 · 45 s')
+  expect(texts(view)?.[1]).toBe('Explore · Haiku 5.5 · ● 45 s')
 })
 
 test('an agent that took over an hour reads in hours and minutes', () => {
   const value = subagents({ agents: [subagent({ end: 'completed', tookMs: HOUR + 5 * MIN + 50 * SEC })] })
-  expect(texts(subagentsView(value, [], NOW))?.[1]).toBe('Explore · Haiku 5.5 · took 1h 5m')
+  expect(texts(subagentsView(value, [], NOW))?.[1]).toBe('Explore · Haiku 5.5 · ✓ 1h 5m')
 })
 
-test('a stopped agent reads stopped after, a failed one failed after', () => {
+test('a stopped agent reads ■ before its time, a failed one ✗', () => {
   const value = subagents({
     agents: [subagent({ id: 'a1', end: 'stopped', tookMs: 2 * MIN + 30 * SEC }), subagent({ id: 'a2', end: 'failed', tookMs: 45 * SEC })],
   })
   const card = texts(subagentsView(value, [], NOW)) ?? []
-  expect(card).toContain('Explore · Haiku 5.5 · stopped after 2 min')
-  expect(card).toContain('Explore · Haiku 5.5 · failed after 45 s')
+  expect(card).toContain('Explore · Haiku 5.5 · ■ 2 min')
+  expect(card).toContain('Explore · Haiku 5.5 · ✗ 45 s')
 })
 
 test('an agent with no end known and no longer listed counts as ended, with no time', () => {
@@ -181,17 +303,17 @@ test('an agent with no end known and no longer listed counts as ended, with no t
 test('an ended agent still listed with no end held takes its time from when its turn ended', () => {
   const value = subagents({ agents: [subagent()], endedAt: { 'agent-1': NOW - 30 * SEC } })
   const agent = listedAgent({ status: 'completed', startTime: NOW - 38 * SEC, tokenCount: 49_567 })
-  expect(subagentsView(value, [agent], NOW)?.card[1]).toEqual({ text: 'Explore · Haiku 5.5 · took 8 s · 49.6k', openId: 'agent-1' })
+  expect(subagentsView(value, [agent], NOW)?.card[1]).toEqual({ text: 'Explore · Haiku 5.5 · ✓ 8 s · 49.6k', openId: 'agent-1' })
 })
 
 test('before the first token reading, an active line shows no context size', () => {
   const view = subagentsView(subagents({ agents: [subagent()] }), [listedAgent({ startTime: NOW - SEC, tokenCount: 0 })], NOW)
-  expect(texts(view)?.[1]).toBe('Explore · Haiku 5.5 · 1 s')
+  expect(texts(view)?.[1]).toBe('Explore · Haiku 5.5 · ● 1 s')
 })
 
 test("with the model's window not known, the context size shows the tokens alone", () => {
   const agent = listedAgent({ startTime: NOW - SEC, tokenCount: 38_000, contextWindowSize: undefined })
-  expect(texts(subagentsView(subagents({ agents: [subagent()] }), [agent], NOW))?.[1]).toBe('Explore · Haiku 5.5 · 1 s · 38k')
+  expect(texts(subagentsView(subagents({ agents: [subagent()] }), [agent], NOW))?.[1]).toBe('Explore · Haiku 5.5 · ● 1 s · 38k')
 })
 
 test("a progress label of several lines shows its first, cut to 80 characters", () => {

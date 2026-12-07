@@ -18,16 +18,24 @@ export function duration(ms: number): string {
   return `${Math.floor(length / HOUR)}h ${Math.floor((length % HOUR) / MINUTE)}m`
 }
 
-/** The words before an ended agent's time, by how it ended. */
-const ENDED: Readonly<Record<End, string>> = {
-  completed: 'took',
-  failed: 'failed after',
-  stopped: 'stopped after',
+/** The sign before an active agent's time. */
+const ACTIVE_SIGN = '●'
+
+/** The sign before an ended agent's time, by how it ended. */
+const ENDED_SIGN: Readonly<Record<End, string>> = {
+  completed: '✓',
+  failed: '✗',
+  stopped: '■',
 }
 
-/** An ended agent's time: `took 2 min`, `failed after 45 s`, `stopped after 1h 5m`. */
+/** An active agent's time since it started: `● 2 min`. */
+export function activeTime(ms: number): string {
+  return `${ACTIVE_SIGN} ${duration(ms)}`
+}
+
+/** An ended agent's time, its sign telling how it ended: `✓ 2 min`, `✗ 45 s`, `■ 1h 5m`. */
 export function endedTime(end: End, ms: number): string {
-  return `${ENDED[end]} ${duration(ms)}`
+  return `${ENDED_SIGN[end]} ${duration(ms)}`
 }
 
 /** `claude-<family>-<major>-<minor>`, a date or a bracketed suffix (`[1m]`) allowed after it. */

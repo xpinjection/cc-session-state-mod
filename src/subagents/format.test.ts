@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { duration, endedTime, modelName } from './format'
+import { activeTime, duration, endedTime, modelName } from './format'
 
 const SEC = 1_000
 const MIN = 60 * SEC
@@ -28,11 +28,13 @@ test('a time never goes below zero', () => {
   expect(duration(-5 * SEC)).toBe('0 s')
 })
 
-test('an ended agent takes the words of how it ended', () => {
-  expect(endedTime('completed', 61_385)).toBe('took 1 min')
-  expect(endedTime('failed', 2 * MIN + 30 * SEC)).toBe('failed after 2 min')
-  expect(endedTime('stopped', 2 * MIN + 30 * SEC)).toBe('stopped after 2 min')
-  expect(endedTime('completed', HOUR + 5 * MIN + 50 * SEC)).toBe('took 1h 5m')
+test('a sign before the time tells how the agent stands: ● active, ✓ completed, ✗ failed, ■ stopped', () => {
+  expect(activeTime(45 * SEC)).toBe('● 45 s')
+  expect(endedTime('completed', 61_385)).toBe('✓ 1 min')
+  expect(endedTime('completed', 13 * MIN + 40 * SEC)).toBe('✓ 13 min')
+  expect(endedTime('failed', 45 * SEC)).toBe('✗ 45 s')
+  expect(endedTime('stopped', 2 * MIN + 30 * SEC)).toBe('■ 2 min')
+  expect(endedTime('completed', HOUR + 5 * MIN + 50 * SEC)).toBe('✓ 1h 5m')
 })
 
 test('a model id of the form claude-<family>-<version> reads as a name', () => {

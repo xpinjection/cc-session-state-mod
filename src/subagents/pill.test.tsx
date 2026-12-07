@@ -7,6 +7,7 @@ import {
   BAND,
   agents,
   cacheEngine,
+  elementsOf,
   fiveHour,
   listedAgent,
   pillKeys,
@@ -19,7 +20,10 @@ import {
   subagents,
   subagentsShown,
 } from '../testkit'
+import { registerSubagentsBlock } from './block'
 import { ROBOT_ALT, TINT } from './icon'
+import { heldPage, holdPage } from './page'
+import { FIRST_PAGE } from './view'
 
 const SEC = 1_000
 const MIN = 60 * SEC
@@ -96,6 +100,25 @@ test('while the cache and 7-day pills are hidden, the subagents pill is drawn ri
   expect(await pillKeys($)).toEqual(['context', 'five-hour', 'subagents'])
 })
 
+test('the subagents card is 64 cells wide at least, and no other card is given a width', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  others(on, { context: true, fiveHour: true, sevenDay: true, cache: true })
+  const { value, list } = seven()
+  holding(on, value, list)
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const tree = await ui.drawn()
+  await ui.unmount()
+  const widths = Object.fromEntries(
+    elementsOf(tree, el => typeof el.props?.key === 'string' && el.props?.borderStyle === 'round' && el.props?.position === undefined).map(pill => {
+      const [card] = elementsOf(pill, el => el.props?.position === 'absolute')
+      return [String(pill.props?.key), card?.props?.minWidth]
+    }),
+  )
+
+  expect(widths).toEqual({ context: undefined, 'five-hour': undefined, 'seven-day': undefined, cache: undefined, subagents: 64 })
+})
+
 test('alone in the band, the subagents pill is drawn first', async ($, on) => {
   mock.clock(on, { now: NOW })
   others(on, { context: false, fiveHour: false, cache: false })
@@ -149,9 +172,9 @@ test("an active agent's line holds an open button that shows that agent's transc
   })
 
   expect((await subagentsShown($))?.card[1]).toEqual({
-    text: 'Explore · Haiku 5.5 · 5 s',
+    text: 'Explore · Haiku 5.5 · ● 5 s',
     isDim: false,
-    button: { key: 'open:a1', label: 'open', isDim: true },
+    buttons: [{ key: 'open:a1', label: 'open', isDim: true }],
   })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await ui.drawn()
@@ -188,7 +211,7 @@ test('an ended agent this process started keeps its open button once no longer l
   })
 
   const line = (await subagentsShown($))?.card[1]
-  expect(line?.button).toEqual({ key: 'open:a1', label: 'open', isDim: true })
+  expect(line?.buttons).toEqual([{ key: 'open:a1', label: 'open', isDim: true }])
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await ui.drawn()
   await ui.press({ key: 'open:a1' })
@@ -201,8 +224,8 @@ test('an agent an earlier process started has no button', async ($, on) => {
   holding(on, subagents({ agents: [subagent({ id: 'a1', end: 'completed', tookMs: 8 * SEC })] }), [])
 
   const line = (await subagentsShown($))?.card[1]
-  expect(line?.text).toBe('Explore · Haiku 5.5 · took 8 s')
-  expect(line?.button).toBeUndefined()
+  expect(line?.text).toBe('Explore · Haiku 5.5 · ✓ 8 s')
+  expect(line?.buttons).toBeUndefined()
 })
 
 test('a press the app refuses or that fails changes nothing', async ($, on) => {
@@ -226,4 +249,180 @@ test('a press the app refuses or that fails changes nothing', async ($, on) => {
 
   expect(writes).toEqual([])
   expect(await subagentsShown($)).toEqual(before)
+})
+
+// ---- Pages of five
+
+/** Twelve ended agents `a1`…`a12`, in start order, started by this process, each with its task. */
+function twelve(): Subagents {
+  const read = Array.from({ length: 12 }, (_, i) =>
+    subagent({ id: `a${i + 1}`, description: `Task ${i + 1}`, end: 'completed', tookMs: MIN }),
+  )
+  return subagents({ agents: read, startedIds: read.map(agent => agent.id), hasSpawned: true })
+}
+
+/** The engine beneath for paging: `value` held, the agents Claude Code lists in `held.list`, and every redraw asked. */
+function paging(on: On, value: Subagents) {
+  alone(on)
+  on('state.get', { plugin: 'session-state', key: 'subagents' }, () => ({ value: { value, version: 1 } }))
+  const held = agents(on)
+  const redraws: unknown[] = []
+  on('ui.invalidate', (_, e) => {
+    redraws.push(e.event)
+    return { value: undefined }
+  })
+  return { held, redraws }
+}
+
+/** Draws the band once and presses the card's button `key`. */
+async function press($: Parameters<typeof subagentsShown>[0], key: string) {
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.drawn()
+  await ui.press({ key })
+  await ui.unmount()
+}
+
+/** The tasks the card shows: its dim lines that hold no button. */
+const tasksOf = (shown: Awaited<ReturnType<typeof subagentsShown>>) =>
+  shown?.card.filter(line => line.isDim && line.buttons === undefined).map(line => line.text)
+
+const OLDER = { key: 'page:older', label: 'older', isDim: true }
+const NEWER = { key: 'page:newer', label: 'newer', isDim: true }
+
+test('older and newer turn the page, each press asking for a redraw', async ($, on) => {
+  const { redraws } = paging(on, twelve())
+
+  const first = await subagentsShown($)
+  expect(tasksOf(first)).toEqual(['Task 12', 'Task 11', 'Task 10', 'Task 9', 'Task 8'])
+  expect(first?.card.at(-1)).toEqual({ text: '1–5 of 12', isDim: true, buttons: [OLDER] })
+
+  await press($, 'page:older')
+  expect(redraws).toEqual(['ui.render'])
+  const middle = await subagentsShown($)
+  expect(tasksOf(middle)).toEqual(['Task 7', 'Task 6', 'Task 5', 'Task 4', 'Task 3'])
+  expect(middle?.card.at(-1)).toEqual({ text: '6–10 of 12', isDim: true, buttons: [NEWER, OLDER] })
+
+  await press($, 'page:older')
+  const last = await subagentsShown($)
+  expect(tasksOf(last)).toEqual(['Task 2', 'Task 1'])
+  expect(last?.card.at(-1)).toEqual({ text: '11–12 of 12', isDim: true, buttons: [NEWER] })
+
+  await press($, 'page:newer')
+  expect(redraws).toEqual(['ui.render', 'ui.render', 'ui.render'])
+  expect((await subagentsShown($))?.card.at(-1)?.text).toBe('6–10 of 12')
+  // The heading stays first on every page.
+  expect((await subagentsShown($))?.card[0]?.text).toBe('12 subagents')
+})
+
+test('the page turned to stays while the pointer leaves and comes back', async ($, on) => {
+  paging(on, twelve())
+  await press($, 'page:older')
+
+  for (let drawing = 0; drawing < 3; drawing += 1) {
+    expect((await subagentsShown($))?.card.at(-1)?.text).toBe('6–10 of 12')
+  }
+})
+
+test('a new agent returns the card to its first page, with that agent listed first', async ($, on) => {
+  const { held } = paging(on, twelve())
+  await press($, 'page:older')
+  await press($, 'page:older')
+  expect((await subagentsShown($))?.card.at(-1)?.text).toBe('11–12 of 12')
+
+  held.list = [listedAgent({ id: 'n1', description: 'New task', startTime: NOW - SEC })]
+  const shown = await subagentsShown($)
+
+  expect(shown?.card[0]?.text).toBe('13 subagents · 1 active')
+  expect(tasksOf(shown)?.[0]).toBe('New task')
+  expect(shown?.card.at(-1)?.text).toBe('1–5 of 13')
+})
+
+/** Ten ended agents read, `a1`…`a10`, and two ended plugin agents only Claude Code lists, `p1` and `p2`. */
+function tenAndTwoListed(on: On) {
+  const read = Array.from({ length: 10 }, (_, i) =>
+    subagent({ id: `a${i + 1}`, description: `Task ${i + 1}`, end: 'completed', tookMs: MIN }),
+  )
+  const { held } = paging(on, subagents({ agents: read, startedIds: read.map(agent => agent.id), hasSpawned: true }))
+  const plugin = (id: string, minutesAgo: number) =>
+    listedAgent({ id, description: `Plugin ${id}`, status: 'completed', startTime: NOW - minutesAgo * MIN })
+  held.list = [plugin('p1', 30), plugin('p2', 20)]
+  return { held, plugin }
+}
+
+test('a list that cannot be read once does not send the card back to its first page', async ($, on) => {
+  const { held } = tenAndTwoListed(on)
+  await press($, 'page:older')
+  expect((await subagentsShown($))?.card.at(-1)?.text).toBe('6–10 of 12')
+
+  held.isListRefused = true
+  expect((await subagentsShown($))?.card.at(-1)?.text).toBe('6–10 of 10')
+  held.isListRefused = false
+
+  expect((await subagentsShown($))?.card.at(-1)?.text).toBe('6–10 of 12')
+})
+
+test('a new agent starting as another leaves the list still brings the first page', async ($, on) => {
+  const { held, plugin } = tenAndTwoListed(on)
+  await press($, 'page:older')
+  await press($, 'page:older')
+  expect((await subagentsShown($))?.card.at(-1)?.text).toBe('11–12 of 12')
+
+  held.list = [plugin('p1', 30), listedAgent({ id: 'n1', description: 'New task', startTime: NOW - SEC })]
+  const shown = await subagentsShown($)
+
+  expect(shown?.card[0]?.text).toBe('12 subagents · 1 active')
+  expect(tasksOf(shown)?.[0]).toBe('New task')
+  expect(shown?.card.at(-1)?.text).toBe('1–5 of 12')
+})
+
+test('the first page every reset returns to cannot be changed', () => {
+  expect(Object.isFrozen(FIRST_PAGE)).toBe(true)
+  expect(Object.isFrozen(FIRST_PAGE.seen)).toBe(true)
+})
+
+test('a page turned while the redraw is refused is still the page the next drawing shows', async ($, on) => {
+  // The test kit does not make a refused redraw throw, so this holds the page, not the catch around the call.
+  alone(on)
+  on('state.get', { plugin: 'session-state', key: 'subagents' }, () => ({ value: { value: twelve(), version: 1 } }))
+  agents(on)
+  const asked: unknown[] = []
+  on('ui.invalidate', (_, e) => {
+    asked.push(e.event)
+    return { deny: 'the band cannot redraw' }
+  })
+
+  await press($, 'page:older')
+
+  expect(asked).toEqual(['ui.render'])
+  expect((await subagentsShown($))?.card.at(-1)?.text).toBe('6–10 of 12')
+})
+
+test('a new process starts on the first page', async ($, on) => {
+  // Each test loads the plugin anew, as a new process does.
+  paging(on, twelve())
+  expect((await subagentsShown($))?.card.at(-1)?.text).toBe('1–5 of 12')
+})
+
+test('registering the block again, as a reload does, goes back to the first page', () => {
+  // The test kit cannot reload the plugin under test, so this holds a page in
+  // the test file's own copy of the modules and registers the block there.
+  holdPage({ page: 1, seen: ['a1', 'a2'] })
+  registerSubagentsBlock((() => undefined) as unknown as On)
+  expect(heldPage()).toEqual(FIRST_PAGE)
+})
+
+test('an open button on a later page opens its agent', async ($, on) => {
+  paging(on, twelve())
+  const views: (string | undefined)[] = []
+  on('ui.view', (_, e) => {
+    views.push(e.agentId)
+    return { value: {} }
+  })
+
+  await press($, 'page:older')
+  const line = (await subagentsShown($))?.card[1]
+  expect(line?.buttons).toEqual([{ key: 'open:a7', label: 'open', isDim: true }])
+  await press($, 'open:a7')
+
+  expect(views).toEqual(['a7'])
 })

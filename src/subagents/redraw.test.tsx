@@ -70,11 +70,11 @@ test('while an agent is active, 5 seconds on its 55 s reads 1 min', async ($, on
   session.held.list = [listedAgent({ id: 'a1', startTime: NOW - 55 * SEC, tokenCount: 38_000 })]
   await session.draw()
   await session.advance(0)
-  expect((await subagentsShown($))?.card[1]?.text).toBe('Explore · Haiku 5.5 · 55 s · 38k (19%)')
+  expect((await subagentsShown($))?.card[1]?.text).toBe('Explore · Haiku 5.5 · ● 55 s · 38k (19%)')
 
   await session.advance(5 * SEC)
   expect(session.redraws).toEqual([NOW, NOW + 5 * SEC])
-  expect((await subagentsShown($))?.card[1]?.text).toBe('Explore · Haiku 5.5 · 1 min · 38k (19%)')
+  expect((await subagentsShown($))?.card[1]?.text).toBe('Explore · Haiku 5.5 · ● 1 min · 38k (19%)')
 })
 
 test('an agent that ended during a main turn keeps its time, context size and open button once Claude Code drops it', async ($, on) => {
@@ -95,8 +95,8 @@ test('an agent that ended during a main turn keeps its time, context size and op
   session.held.list = []
   await session.advance(30 * SEC)
   const line = (await subagentsShown($))?.card[1]
-  expect(line?.text).toBe('Explore · Haiku 5.5 · took 8 s · 49.6k')
-  expect(line?.button).toEqual({ key: 'open:a1', label: 'open', isDim: true })
+  expect(line?.text).toBe('Explore · Haiku 5.5 · ✓ 8 s · 49.6k')
+  expect(line?.buttons).toEqual([{ key: 'open:a1', label: 'open', isDim: true }])
 })
 
 test('a notification read after the fold leaves the same figures', async ($, on) => {

@@ -772,8 +772,11 @@ export function agents(on: On, rows: readonly SessionMessage[] = []): AgentsStan
   return held
 }
 
-/** One line of a hover card as drawn: its text, whether dim, and its button's key and label, if any. */
-export type ShownLine = { text: string; isDim: boolean; button?: { key: unknown; label: unknown; isDim: boolean } }
+/** One button of a drawn card line: its key, its label and whether it is dim. */
+export type ShownButton = { key: unknown; label: unknown; isDim: boolean }
+
+/** One line of a hover card as drawn: its text, whether dim, and its buttons, in order, if any. */
+export type ShownLine = { text: string; isDim: boolean; buttons?: ShownButton[] }
 
 /** What the subagents pill shows on the desktop app, or null when it is hidden. */
 export type SubagentsShown = {
@@ -789,16 +792,22 @@ export type SubagentsShown = {
   isCardOnHover: boolean
 }
 
-/** Reads one drawn card line: a Text alone, or a row of a Text and a Button. */
+/** Reads one drawn card line: a Text alone, or a row of a Text and its Buttons. */
 function shownLine(element: Drawn): ShownLine {
   const [line] = element.type === 'Text' ? [element] : elementsOf(element, el => el.type === 'Text')
-  const [button] = elementsOf(element, el => el.type === 'Button')
+  const buttons = elementsOf(element, el => el.type === 'Button')
   return {
     text: textOf(line),
     isDim: line?.props?.dimColor === true,
-    ...(button === undefined
+    ...(buttons.length === 0
       ? {}
-      : { button: { key: button.props?.key, label: button.props?.label, isDim: button.props?.dimColor === true } }),
+      : {
+          buttons: buttons.map(button => ({
+            key: button.props?.key,
+            label: button.props?.label,
+            isDim: button.props?.dimColor === true,
+          })),
+        }),
   }
 }
 

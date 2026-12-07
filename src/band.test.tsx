@@ -154,7 +154,7 @@ test('a pill with no card lines draws without a card', async ($, on) => {
   expect(pill?.children).toEqual([expect.objectContaining({ type: 'Text', children: ['bare'] })])
 })
 
-test("a card line's button is drawn dim at the end of its line, with room above and below", async ($, on) => {
+test("a card line's buttons are drawn dim, in order and a cell apart at the end of its line, with room above and below", async ($, on) => {
   quiet(on)
   // Stands for a block whose card lines hold buttons: drawn where the band is.
   on('ui.render', { component: 'AbovePrompt' }, ($, e) => {
@@ -165,8 +165,18 @@ test("a card line's button is drawn dim at the end of its line, with room above 
       parts: [<ui.Text>buttons</ui.Text>],
       card: [
         { text: 'Heading' },
-        { text: 'First line', button: { key: 'open:1', label: 'open', onPress: () => undefined } },
+        { text: 'First line', buttons: [{ key: 'open:1', label: 'open', onPress: () => undefined }] },
         { text: 'A detail', isDim: true },
+        {
+          text: 'Pages',
+          isDim: true,
+          buttons: [
+            { key: 'page:newer', label: 'newer', onPress: () => undefined },
+            { key: 'page:older', label: 'older', onPress: () => undefined },
+          ],
+        },
+        { text: 'No buttons', buttons: [] },
+        { text: 'Last page', buttons: [{ key: 'page:newer', label: 'newer', onPress: () => undefined }, null] },
       ],
     })
   })
@@ -176,17 +186,47 @@ test("a card line's button is drawn dim at the end of its line, with room above 
   const [card] = elementsOf(pill, el => el.props?.position === 'absolute')
   const lines = (card?.children ?? []) as { type?: string; props?: Record<string, unknown>; children?: unknown[] }[]
 
-  expect(lines.map(line => line.type)).toEqual(['Text', 'Box', 'Text'])
-  expect(lines[1]?.props).toMatchObject({
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginY: 'xs',
-  })
+  // A line with no button, or an empty list, is its Text alone.
+  expect(lines.map(line => line.type)).toEqual(['Text', 'Box', 'Text', 'Box', 'Text', 'Box'])
+  for (const row of [lines[1], lines[3]]) {
+    expect(row?.props).toMatchObject({
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginY: 'xs',
+    })
+  }
+  // The text at the left, the buttons together at the right, a cell apart.
+  const buttonRow = (props: Record<string, unknown>) => {
+    expect(props).toMatchObject({ flexDirection: 'row', columnGap: 1 })
+  }
   expect(lines[1]?.children).toEqual([
     expect.objectContaining({ type: 'Text', children: ['First line'] }),
-    expect.objectContaining({ type: 'Button', props: expect.objectContaining({ key: 'open:1', label: 'open', dimColor: true }) }),
+    expect.objectContaining({
+      type: 'Box',
+      children: [expect.objectContaining({ type: 'Button', props: expect.objectContaining({ key: 'open:1', label: 'open', dimColor: true }) })],
+    }),
   ])
+  expect(lines[3]?.children).toEqual([
+    expect.objectContaining({ type: 'Text', props: expect.objectContaining({ dimColor: true }), children: ['Pages'] }),
+    expect.objectContaining({
+      type: 'Box',
+      children: [
+        expect.objectContaining({ type: 'Button', props: expect.objectContaining({ key: 'page:newer', label: 'newer', dimColor: true }) }),
+        expect.objectContaining({ type: 'Button', props: expect.objectContaining({ key: 'page:older', label: 'older', dimColor: true }) }),
+      ],
+    }),
+  ])
+  for (const row of [lines[1], lines[3], lines[5]]) buttonRow(((row?.children?.[1] as { props?: Record<string, unknown> })?.props) ?? {})
+  // A null keeps a button's room empty after the buttons before it.
+  expect(lines[5]?.children?.[1]).toEqual(
+    expect.objectContaining({
+      children: [
+        expect.objectContaining({ type: 'Button', props: expect.objectContaining({ key: 'page:newer' }) }),
+        expect.objectContaining({ type: 'Box', props: expect.objectContaining({ width: 8 }) }),
+      ],
+    }),
+  )
   // The pill's own parts hold no button.
   expect((pill?.children ?? []).filter(child => (child as { type?: string }).type === 'Button')).toEqual([])
 

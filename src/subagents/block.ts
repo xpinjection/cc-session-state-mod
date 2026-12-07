@@ -5,6 +5,7 @@
 import type { AgentInfo, EngineInterface, On, SessionMessage, Timer } from 'claude-code'
 
 import type { SubagentRecord, Subagents } from '../../types'
+import { resetPage } from './page'
 import { applyRows, foldListed, isSameAgents } from './transcript'
 import { nextRead } from './view'
 
@@ -214,6 +215,9 @@ function isMainSpawn(e: { parentAgentId?: string; isTeammate?: true; workflow?: 
 }
 
 export function registerSubagentsBlock(on: On) {
+  // A new process and a reload of the mod start the card on its first page.
+  resetPage()
+
   // An agent starts: the main conversation's marks the session as using
   // agents and notes the agent as one this process can open; any draws the
   // pill again a second on, once the list holds it.

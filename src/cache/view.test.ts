@@ -115,7 +115,7 @@ test('before the figures come, a kept miss shows alone', () => {
 
 /** The card's lines, a dim one indented, a button's label after its line in brackets. */
 const cardOf = (v: ReturnType<typeof view>) =>
-  v?.card.map(line => `${line.isDim ? '  ' : ''}${line.text}${line.button === undefined ? '' : ` [${line.button.label}]`}`)
+  v?.card.map(line => `${line.isDim ? '  ' : ''}${line.text}${(line.buttons ?? []).map(button => (button === null ? '' : ` [${button.label}]`)).join('')}`)
 
 const KEEP_WARM = "Keep it warm while you're away [keep warm 8h]"
 
@@ -258,7 +258,7 @@ test('keep-warm button: a warm or near-expiry 1-hour cache offers it after its s
   ])
   expect(cardOf(warmView(at(15, 26), null))?.at(-1)).toBe(KEEP_WARM)
   const line = warmView(at(14, 40), null)?.card.at(-1)
-  expect(line?.button).toMatchObject({ key: 'warm', label: 'keep warm 8h' })
+  expect(line?.buttons).toMatchObject([{ key: 'warm', label: 'keep warm 8h' }])
   expect(line?.isDim).toBeUndefined()
 })
 
@@ -270,7 +270,7 @@ test('keep-warm button: none for a 5-minute cache', () => {
 })
 
 test('keep-warm button: none when the cache cannot be kept warm', () => {
-  const offers = (v: ReturnType<typeof view>) => v?.card.some(line => line.button?.key === 'warm')
+  const offers = (v: ReturnType<typeof view>) => v?.card.some(line => line.buttons?.some(button => button?.key === 'warm'))
   expect(offers(view(12 * MIN, { recacheTokens: undefined }))).toBe(false)
   expect(offers(view(12 * MIN, {}, cache({ compacted: true })))).toBe(false)
   expect(offers(view(-MIN, { isWarm: false }))).toBe(false)
@@ -309,7 +309,7 @@ test('warming in the pill and card: before the first ping', () => {
     'Warming until 22:40 · next ping at 15:20 [stop]',
     '  No ping yet',
   ])
-  expect(v?.card[2]?.button).toMatchObject({ key: 'warm-stop', label: 'stop' })
+  expect(v?.card[2]?.buttons).toMatchObject([{ key: 'warm-stop', label: 'stop' }])
 })
 
 test('warming in the pill and card: the pings answered and what they read', () => {
@@ -367,7 +367,7 @@ test('the card\'s buttons call what the pill hands in', async () => {
   const pressed_: string[] = []
   const actions = { keepWarm: () => void pressed_.push('keep warm'), stop: () => void pressed_.push('stop') }
   const input = { figures: promptCache({ expiresAt: at(15, 30) }), now: at(14, 40), model: OPUS, kept: cache() }
-  await cacheView({ ...input, warming: null }, actions)?.card.find(line => line.button)?.button?.onPress()
-  await cacheView({ ...input, warming: pressed() }, actions)?.card.find(line => line.button)?.button?.onPress()
+  await cacheView({ ...input, warming: null }, actions)?.card.find(line => line.buttons)?.buttons?.[0]?.onPress()
+  await cacheView({ ...input, warming: pressed() }, actions)?.card.find(line => line.buttons)?.buttons?.[0]?.onPress()
   expect(pressed_).toEqual(['keep warm', 'stop'])
 })

@@ -188,7 +188,7 @@ function warmingLines(
     const expiresAt = drawn?.figures.expiresAt
     const next = expiresAt === undefined ? '' : ` · next ping at ${clockTime(nextPingAt(warming, expiresAt))}`
     return [
-      { text: `Warming until ${clockTime(warming.until)}${next}`, button: { key: 'warm-stop', label: 'stop', onPress: actions.stop } },
+      { text: `Warming until ${clockTime(warming.until)}${next}`, buttons: [{ key: 'warm-stop', label: 'stop', onPress: actions.stop }] },
       { text: pingWords(warming), isDim: true },
     ]
   }
@@ -196,7 +196,7 @@ function warmingLines(
   if (canKeepWarm(state, drawn, kept)) {
     lines.push({
       text: "Keep it warm while you're away",
-      button: { key: 'warm', label: 'keep warm 8h', onPress: actions.keepWarm },
+      buttons: [{ key: 'warm', label: 'keep warm 8h', onPress: actions.keepWarm }],
     })
   }
   if (warming?.state === 'stopped') lines.push({ text: `Warming stopped: ${stopWords(warming)}`, isDim: true })
