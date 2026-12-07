@@ -2,7 +2,7 @@
 
 ## 1. Probe of the size during a turn in the app
 
-- [ ] 1.1 Load the `plugin-authoring` skill, then add a temporary probe, registered first in `src/index.ts` and logging one JSONL file per process to the session's scratchpad as CLAUDE.md describes. With the session id, it logs:
+- [x] 1.1 Load the `plugin-authoring` skill, then add a temporary probe, registered first in `src/index.ts` and logging one JSONL file per process to the session's scratchpad as CLAUDE.md describes. With the session id, it logs:
   - every `turn.step`, main thread and subagent: `agentId`, `turnId`, `index`, `messageCount`, `model`, `$.session.usage().context` before and after `next(e)`, and the response's three input counts and their sum;
   - every `session.measure`: `changed` and `context`;
   - every `session.compact`: `trigger`, `agentId`, when it began and when `next(e)` resolved;
@@ -16,7 +16,7 @@
   - (e) with `CLAUDE_CODE_AUTO_COMPACT_WINDOW=100000` and a low `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` in the `env` block of `~/.claude/settings.json` and the app restarted, a long turn that crosses the point, so Claude Code compacts during it.
 
   Record what arrived under "Findings" in `design.md`, then remove the probe and the variables. Verify the findings answer each question in the design's Risks: whether the step's sum equals `context.tokens` after `next(e)` and at `turn.complete`, whether Claude Code's `percent` moves with the step, whether a compaction's own request (or a precomputed one's) raises a main-thread step and with what input, and whether a subagent's response moves `context.tokens`. Also verify `git diff src/index.ts` shows no probe. If a main-thread step can come whose input is not the conversation's size and nothing tells it apart, stop and revisit the spec with the person before going on
-- [ ] 1.2 With `openspec-update-change`, settle what the probe leaves open: the step's own figures or `context` read after it, Claude Code's `percent` or the computed share, and which steps the hook skips, if any. Keep the chosen way in `design.md` and drop the rest. Add the findings that hold for any block to CLAUDE.md's "Desktop app behaviour", each naming `show-context-during-turn`. Verify `openspec validate show-context-during-turn --strict` passes and the design no longer says "should the probe show" or "as task 1.2 settles"
+- [x] 1.2 With `openspec-update-change`, settle what the probe leaves open: the step's own figures or `context` read after it, Claude Code's `percent` or the computed share, and which steps the hook skips, if any. Keep the chosen way in `design.md` and drop the rest. Add the findings that hold for any block to CLAUDE.md's "Desktop app behaviour", each naming `show-context-during-turn`. Verify `openspec validate show-context-during-turn --strict` passes and the design no longer says "should the probe show" or "as task 1.2 settles"
 
 ## 2. The live size
 
@@ -70,8 +70,6 @@
 
 ## Workflow follow-up
 
-- Commit this change's planning files before applying it, as CLAUDE.md asks, leaving `add-keep-warm-lengths`'s uncommitted work out of that commit.
-- `add-keep-warm-lengths` has uncommitted edits to `types/index.d.ts`, `src/observe.test.tsx`, `src/band.test.tsx`, `src/testkit.test.ts` and `README.md`. Apply this change once that one is committed, or keep each commit to its own change's hunks.
 - Commit and push the implementation to `main` only after the walk-through in 4.2 passes.
 - Archive the change with `openspec-archive-change`, so the `context-block` delta merges into its spec.
 - Then update `adapt-context-to-compaction` with `openspec-update-change`, so the live size is measured against the kept auto-compact point, and a first turn against the window until it ends.

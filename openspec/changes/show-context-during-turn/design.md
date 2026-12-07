@@ -9,8 +9,9 @@ The facts this design leans on, from the typings of the build the mod runs on (C
 - `turn.step` fires for each model request of a turn, main's or a subagent's (`e.agentId`), and `next(e)` resolves to the whole response. Its `usage` holds `input_tokens`, `cache_creation_input_tokens` and `cache_read_input_tokens`, or is null for a request with no response. The cache block already hooks it bare, as a generator that reads the result as `yield* next(e)`.
 - `context.tokens` is "input tokens the last response was answered over: uncached, cache-written and cache-read together": the same sum as a step's `usage`.
 - `turn.complete`'s `usage` is absent "when nothing counted (an interrupt, an API error)". A turn interrupted after one of its responses still carries it.
-- Right after a compaction, `context.tokens` still reads the size from before it until the next response. At a restore it was once absent and once right.
-- A `session.measure` raised as a response arrives carried the prompt cache figures from before that request (add-cache-block). Whether it does the same for `context` is not known.
+- Right after a compaction, `context.tokens` still reads the size from before it; from the next request's send it is absent until that request's response (Findings). At a restore it was once absent and once right.
+- A main-thread step's three input counts sum to `context.tokens` read right after it, and Claude Code's `percent` is that sum's share of the window, rounded. No compaction raises a step, and a subagent's responses do not move `context` (Findings).
+- A `session.measure` raised as a response arrives carries that response's `context`, but the prompt cache figures from before it (Findings, add-cache-block), and it comes for some responses only.
 - Each `$.state.set` with `lasts` joins the transcript at once as a `state:kept` row (add-context-block).
 - A value written without `lasts` is a session value: it redraws the band when written and never comes back after a rewind, a branch, a resume or a restart. CLAUDE.md names this the place for work of the running process (`warming`).
 
@@ -69,14 +70,15 @@ Alternatives:
 
 ### The size comes from the step's own usage
 
-The hook runs on main-thread steps only (`agentId` undefined), and after `yield* next(e)` takes the sum of the response's three input counts when `usage` is not null. The window comes from `$.session.usage().context.window`, and the share is rounded and clamped as `measure` does it when Claude Code gives no `percent`.
+The hook runs on main-thread steps only (`agentId` undefined), and after `yield* next(e)` takes the sum of the response's three input counts when `usage` is not null. The window comes from `$.session.usage().context.window`, and the share is the sum over the window as a whole percentage, clamped to 0 to 100, as `measure` computes it when Claude Code gives no `percent`. The probe found Claude Code's `context.tokens` and `percent` equal to these at every main-thread step, and the reading kept at a turn's end equal to its last response's size (Findings).
+
+It skips no other step: no compaction, manual or automatic, raises one, and the first step after a compaction reports the compacted conversation's size (Findings).
 
 The step's own figures belong to that response alone, whatever another loop's response did meanwhile, and do not depend on when Claude Code moves `context`.
 
 Alternatives:
 
-- `$.session.usage().context` read after `next(e)`. Kept as the fallback should the probe show the sum and `context.tokens` differ, so the size does not jump when the turn ends and the kept reading is taken from `context`.
-- A `session.measure` hook on `{ changed: 'context' }`. Rejected: it may carry the figures from before the response, as it did for the prompt cache, and it fires only when the fill moved.
+- A `session.measure` hook on `{ changed: 'context' }`. Rejected: it comes for some responses only.
 
 ### Turn end keeps the reading, then drops the live size
 
@@ -110,10 +112,7 @@ The cache block holds the bare `turn.step`, so this hook takes a matcher of its 
 
 ## Risks / Trade-offs
 
-- [A compaction's own request, or a precomputed compaction's, may raise a main-thread step whose input is not the conversation's size] → The probe logs every main-thread step around a compaction with its `turnId`, `index`, `messageCount` and `model`. If such steps come, the hook skips them by what tells them apart, as task 1.2 settles.
-- [The step's sum may differ from `context.tokens`] → The probe compares them at each main-thread step and at `turn.complete`. If they differ, the hook reads `context` after the step instead.
-- [The share may round differently from Claude Code's `percent`, moving the weather a band when the turn ends] → The probe compares the two. If Claude Code's `percent` moves with the step, the live size takes it.
-- [A subagent's response may move `context.tokens`] → Irrelevant to the step's own figures; it matters only if the fallback is taken, and the probe answers it.
+- [A later build may part the step's figures from Claude Code's `context`, or raise a step for a compaction's own request] → The probe found neither (Findings). A gap would show as a jump in the size or the weather at the turn's end, when the kept reading is taken from `context`, and a probe like task 1.1's would settle it.
 - [A dropped write at turn end leaves the last response's size over the new reading] → Caught. The sizes are the same and the change hides until the next response or turn writes again.
 - [A reload during a turn may lose the session value] → The pill shows the kept reading until the next response.
 - [One state write and one redraw per response] → Responses come seconds apart, and the band draws a handful of pills.
@@ -122,3 +121,31 @@ The cache block holds the bare `turn.step`, so this hook takes a matcher of its 
 ## Migration Plan
 
 None. The kept reading's shape does not change, so a conversation kept before this change draws as before. To roll back, revert the change: the session value is gone with the process.
+
+## Findings
+
+From the task 1.1 probe, run on 7 December 2026 on Windows with the model's 1,000,000-token window throughout. Steps (a) to (d) ran in the desktop app (Claude Code 2.1.335): all four in one new session on Sonnet 5.5, whose subagent ran on Sonnet, and (b) again in a new session on Opus 5.5, whose Explore subagent ran on Haiku 5.5. Step (e) ran in a CLI session (Claude Code 2.1.337) on Opus 5.5: the person's settings turn auto-compact off (`autoCompactEnabled: false`), and the variables in `~/.claude/settings.json` would have reached every open session, so the session was started from a shell with `CLAUDE_CODE_AUTO_COMPACT_WINDOW=130000` and with `--settings` naming a file that turns `autoCompactEnabled` on for that process alone. The probe logged each `turn.step` with `context` before and after `next(e)` and the response's three input counts, each `session.measure`, each `session.compact` around `next(e)`, and each `turn.complete`, and from the second run on Claude Code's auto-compact point from a summary breakdown after each main-thread step.
+
+The step's figures:
+
+- In all 123 main-thread responses, the three input counts summed exactly to `context.tokens` read right after `next(e)`, and Claude Code's `percent` had moved with them, equal each time to the sum's share of `context.window` rounded to a whole number. At all 20 main-thread turn ends with `usage`, `context.tokens` was the turn's last response's sum. So the step's own sum and the computed share give what Claude Code reports, and the reading kept at a turn's end has the size of its last response.
+- A `session.measure` raised as a response arrived carried that response's `context`, unlike its `promptCache` (add-cache-block). Measurements came for some responses only.
+- None of the 10 subagent responses moved `context.tokens`, though their own sums (34k to 185k) differed from the main thread's.
+
+Turn ends:
+
+- The interrupted turn of (c): the step in flight resolved with `stopReason` and `usage` null, then `turn.complete` came with `isAborted: true` and with `usage`, `context.tokens` standing at the last response's size. Today's hook keeps a reading of that size, as "Turn interrupted after responses" needs.
+- `turn.complete`'s `usage` sums the turn's requests (1,436,678 for a turn that ended at 122,950), or after an auto-compaction those since it (78,344, its last request alone). It is never the context size.
+
+Compactions:
+
+- Neither `/compact` between turns nor the three auto-compactions during the one turn of (e) raised a `turn.step`: no step came between a compaction's start and its end, and the turn's step indices ran on across each. No `precompute` compaction came. So the hook skips no main-thread step with a response.
+- The first step after each auto-compaction reported the compacted conversation's size (81,921, 65,970 and 78,344, after compactions begun at 81,600, 81,921 and 96,254), with a lower `messageCount` than the step before.
+- When a compaction ended, `context.tokens` still read the size from before it. By the next request's send (the next turn's after `/compact`, the next step's during a turn) it was absent, until that request's response came.
+- Auto-compaction ran between a turn's steps, before the request whose input would pass the point: Claude Code's `tokensBefore` (92,161, 90,290 and 105,991) was past the point of 97,000, while the last response's size was not. Each took 27 to 39 seconds.
+
+Elsewhere, for `adapt-context-to-compaction`:
+
+- With `autoCompactEnabled` off, the summary breakdown gave `isAutoCompactEnabled: false` and no `autoCompactThreshold`, while `CLAUDE_CODE_AUTO_COMPACT_WINDOW` still moved `rawMaxTokens` (`autocompactSource: env`).
+- With it on, the point was the compaction window less 33,000: 97,000 for 130,000 and, in a one-request `claude -p` check, 167,000 for 200,000. There `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=60` left the point at 167,000.
+- `context.window` and `percent` stayed against the model's window of 1,000,000 under the smaller compaction window.
