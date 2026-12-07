@@ -55,7 +55,18 @@ export const INTERRUPTED = {
   reason: 'aborted',
 } as const
 
-export const START = { cwd: '/project', surface: 'desktop', isInteractive: true } as const
+/** A session's start as the desktop app reports it: with no surface (CLAUDE.md, Desktop app behaviour). */
+export const START = { cwd: '/project', surface: null, isInteractive: true } as const
+
+/** A time on `day` December 2026 in the computer's time zone, as the cards' days and clock times read it. */
+export function localTime(day: number, hours: number, minutes: number, seconds = 0): number {
+  return new Date(2026, 11, day, hours, minutes, seconds).getTime()
+}
+
+/** `localTime` with the day fixed: a time on `day` December 2026 in the computer's time zone. */
+export function onDay(day: number): (hours: number, minutes: number, seconds?: number) => number {
+  return (hours, minutes, seconds = 0) => localTime(day, hours, minutes, seconds)
+}
 
 /** The message a compaction leaves. */
 export const SUMMARY: SessionMessage = {
@@ -682,7 +693,7 @@ export function launchRow(
           agentId: id,
           description,
           resolvedModel: fields.model ?? 'claude-haiku-5-5',
-          outputFile: `C:\tasks\${id}.output`,
+          outputFile: `C:/tasks/${id}.output`,
           canReadOutputFile: true,
           canContinueAgent: true,
         },
@@ -771,7 +782,7 @@ export function notificationRow(id: string, status: string, tokens: number, dura
       '<task-notification>',
       `<task-id>${id}</task-id>`,
       `<tool-use-id>toolu_${id}</tool-use-id>`,
-      `<output-file>C:\tasks\${id}.output</output-file>`,
+      `<output-file>C:/tasks/${id}.output</output-file>`,
       `<status>${status}</status>`,
       `<summary>Agent "Task of ${id}" finished</summary>`,
       '<note>The same task-id may notify more than once.</note>',

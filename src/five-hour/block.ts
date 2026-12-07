@@ -24,7 +24,7 @@ export async function heldReading($: EngineInterface): Promise<FiveHourReading |
  * conversation, so a rewind or a branch must not bring back an old one, and
  * after a restart the store has the latest anyway.
  */
-export async function holdReading($: EngineInterface, value: FiveHourReading) {
+async function holdReading($: EngineInterface, value: FiveHourReading) {
   await $.state.set(FIVE_HOUR, value)
 }
 
@@ -118,8 +118,15 @@ async function look($: EngineInterface) {
   } catch {
     // The pill draws what it has.
   }
-  if (hasReading) $.ui.invalidate('ui.render')
-  else if (!hasEnded) armLook($, MINUTE)
+  if (!hasReading) {
+    if (!hasEnded) armLook($, MINUTE)
+    return
+  }
+  try {
+    $.ui.invalidate('ui.render')
+  } catch {
+    // A session that cannot redraw, as one that has ended, keeps what it shows.
+  }
 }
 
 export function registerFiveHourBlock(on: On) {

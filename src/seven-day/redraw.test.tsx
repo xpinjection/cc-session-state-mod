@@ -7,7 +7,19 @@ import { expect, mock, test, type Engine } from 'claude-code/testing'
 import type { On, SessionMeasureInput } from 'claude-code'
 
 import type { SevenDayReading } from '../../types'
-import { BAND, fiveHour, fiveHourOnly, fiveHourShown, measured, measuredWeek, quiet, sevenDay, sevenDayShown, store } from '../testkit'
+import {
+  BAND,
+  fiveHour,
+  fiveHourOnly,
+  fiveHourShown,
+  localTime,
+  measured,
+  measuredWeek,
+  quiet,
+  sevenDay,
+  sevenDayShown,
+  store,
+} from '../testkit'
 
 const DAY = 86_400_000
 const HOUR = 3_600_000
@@ -15,7 +27,7 @@ const MIN = 60_000
 const SEC = 1_000
 
 /** A local time in December 2026, as the card's days and clock times read it. */
-const at = (day: number, hours: number, minutes: number, seconds = 0) => new Date(2026, 11, day, hours, minutes, seconds).getTime()
+const at = localTime
 
 /** The week from Friday 4 December 10:00 to Friday 11 December 10:00. */
 const START = at(4, 10, 0)
@@ -265,27 +277,17 @@ test('after the week resets, the 7-day pill shows the next week another session 
   expect((await sevenDayShown($))?.texts).toEqual(['7d', '2%'])
 })
 
-test('a look after the session ended, when the redraw is refused, fails nothing and keeps the reading', async ($, on) => {
-  quiet(on)
-  const clock = mock.clock(on, { now: MIDWEEK + 20 * SEC })
-  const held = store(on)
-  let isEnded = false
-  const redraws: number[] = []
-  on('ui.invalidate', () => {
-    if (isEnded) return { deny: 'the session has ended' }
-    redraws.push(clock.now())
-    return { value: undefined }
-  })
-  on('session.measure', (_, e) => ({ changed: e.changed }))
+test('after the session ends, a pending look still takes the stored reading', async ($, on) => {
+  const { clock, held, redraws } = engine(on, MIDWEEK + 20 * SEC)
   on('session.end', (_, e) => ({ sessionId: e.sessionId }))
   await $.session.measure(measuredWeek(40, RESETS))
   await draw($)
 
   // No session.end hook stops the 7-day timer: it may look once more.
   await $.session.end({ reason: 'prompt_input_exit', sessionId: 'session-1', resume: { id: 'session-1' } })
-  isEnded = true
+  const ended = redraws.length
   held.put('sevenDay', sevenDay({ percentUsed: 65, resetsAt: RESETS, at: MIDWEEK + 30 * SEC }))
   await clock.advance(MIN)
-  expect(redraws).toEqual([])
+  expect(redraws.slice(ended)).toHaveLength(1)
   expect((await sevenDayShown($))?.texts).toEqual(['7d', '65%'])
 })

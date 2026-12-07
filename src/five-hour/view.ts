@@ -31,7 +31,7 @@ export type FiveHourView = {
 }
 
 const MINUTE = 60_000
-export const WINDOW = 5 * 60 * MINUTE
+const WINDOW = 5 * 60 * MINUTE
 /** The window's first minutes, when the pace gives no color. */
 const GRACE = 15 * MINUTE
 /** From this share used the pill is red at any time. */

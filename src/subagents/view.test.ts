@@ -105,6 +105,42 @@ test('with room for every agent, the card lists the active ones newest first, th
   expect(texts(view)?.some(line => line.includes(' of '))).toBe(false)
 })
 
+test('an ended agent with no Agent call that started before the ended records comes after them', () => {
+  // Both records ended in this process: one started its length before its end, the other's length is not known.
+  const value = subagents({
+    agents: [...endedAgents(1), subagent({ id: 'a2', description: 'Task 2', end: 'completed', tookMs: null })],
+    endedAt: { a1: NOW - 10 * MIN, a2: NOW - 5 * MIN },
+  })
+  const plugin = listedAgent({ id: 'p1', description: 'Plugin task', status: 'completed', startTime: NOW - 20 * MIN })
+  expect(tasks(subagentsView(value, [plugin], NOW))).toEqual(['Task 2', 'Task 1', 'Plugin task'])
+})
+
+test('an ended agent with no Agent call comes before the records of an earlier process, whose start is not known, and after one that started later', () => {
+  // a1 and a2 are from an earlier process; a3 ended in this one, started after the plugin's agent.
+  const value = subagents({ agents: endedAgents(3), endedAt: { a3: NOW - 5 * MIN } })
+  const plugin = listedAgent({ id: 'p1', description: 'Plugin task', status: 'completed', startTime: NOW - 20 * MIN })
+  expect(tasks(subagentsView(value, [plugin], NOW))).toEqual(['Task 3', 'Plugin task', 'Task 2', 'Task 1'])
+})
+
+test('ended records with no start known keep their reverse transcript order, after the agents with one', () => {
+  // a1 to a3 are from an earlier process; a4 and a5 ended in this one.
+  const value = subagents({ agents: endedAgents(5), endedAt: { a4: NOW - 30 * MIN, a5: NOW - 10 * MIN } })
+  expect(tasks(subagentsView(value, [], NOW))).toEqual(['Task 5', 'Task 4', 'Task 3', 'Task 2', 'Task 1'])
+})
+
+test('a record that ran long sorts by when it started, not when it ended', () => {
+  // a1 ran half an hour and ended after the plugin's agent started; a2 started last.
+  const value = subagents({
+    agents: [
+      subagent({ id: 'a1', description: 'Task 1', end: 'completed', tookMs: 30 * MIN }),
+      subagent({ id: 'a2', description: 'Task 2', end: 'completed', tookMs: MIN }),
+    ],
+    endedAt: { a1: NOW - 5 * MIN, a2: NOW - 2 * MIN },
+  })
+  const plugin = listedAgent({ id: 'p1', description: 'Plugin task', status: 'completed', startTime: NOW - 20 * MIN })
+  expect(tasks(subagentsView(value, [plugin], NOW))).toEqual(['Task 2', 'Plugin task', 'Task 1'])
+})
+
 test('with more agents than a page, the first page shows the active one and the four ended agents that started last, then 1–5 of 9', () => {
   const value = subagents({ agents: [...endedAgents(8), subagent({ id: 'r1', description: 'Running' })] })
   const view = subagentsView(value, [listedAgent({ id: 'r1', description: 'Running' })], NOW)
@@ -258,6 +294,26 @@ test('a progress label that repeats the description is shown once', () => {
   const value = subagents({ agents: [subagent({ description: 'Find the agent API' })] })
   const view = subagentsView(value, [listedAgent({ label: 'Find the agent API ', tokenCount: 1_000 })], NOW)
   expect(texts(view)?.filter(line => line.includes('Find the agent API'))).toHaveLength(1)
+})
+
+test('a progress label that repeats a description too long for a label line, or one of several lines, is shown once', () => {
+  // Claude Code labels an agent with its description until it reports progress.
+  const long = 'Review every changed file in the band, the blocks and the test kit for stale comments and dead code'
+  const twoLines = 'Find the agent API\nthen the types it exports'
+  for (const description of [long, twoLines]) {
+    const value = subagents({ agents: [subagent({ description })] })
+    const view = subagentsView(value, [listedAgent({ description, label: description, tokenCount: 1_000 })], NOW)
+    expect(tasks(view)).toEqual([description])
+  }
+})
+
+test('a progress label of several lines whose first repeats the description shows no progress line', () => {
+  const value = subagents({ agents: [subagent({ description: 'Find the agent API' })] })
+  const agent = listedAgent({ label: 'Find the agent API\nReading the types', tokenCount: 1_000 })
+  expect(subagentsView(value, [agent], NOW)?.card.slice(1)).toEqual([
+    { text: 'Explore · Haiku 5.5 · ● 1h 0m · 1k (1%)', openId: 'agent-1' },
+    { text: 'Find the agent API', isDim: true },
+  ])
 })
 
 test("an ended agent's line gives how long it took, with no word before a completed run's time, and its last context size", () => {

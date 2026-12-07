@@ -2,7 +2,8 @@
 // that keep its value (kept.ts) right through requests, compactions and
 // restores and that stop or move keeping the cache warm (warm.ts), and the
 // one timer that redraws the pill as time passes. Claude Code's own figures
-// are read while drawing (pill.tsx), never kept.
+// are read while drawing (pill.tsx); the kept value holds their expiry and
+// lifetime, to draw from before they come (after a restart or a resume).
 import type { EngineInterface, ModelUsage, On, SessionPromptCache, Timer } from 'claude-code'
 
 import type { Cache, CacheMiss } from '../../types'

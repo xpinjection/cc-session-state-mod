@@ -7,13 +7,13 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 import type { FiveHourReading } from '../../types'
-import { BAND, fiveHour, fiveHourOnly, fiveHourShown, measured, quiet, store } from '../testkit'
+import { BAND, fiveHour, fiveHourOnly, fiveHourShown, measured, onDay, quiet, store } from '../testkit'
 
 const MIN = 60_000
 const SEC = 1_000
 
 /** A local time on 5 December 2026, as the card's clock times read it. */
-const at = (hours: number, minutes: number, seconds = 0) => new Date(2026, 11, 5, hours, minutes, seconds).getTime()
+const at = onDay(5)
 
 /** The window from 09:00 to 14:00. */
 const RESETS = at(14, 0)

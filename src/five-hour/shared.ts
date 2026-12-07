@@ -54,7 +54,7 @@ export function ownReading(rateLimits: readonly SessionRateLimit[], kind: Window
 }
 
 /** Whether two readings are of the same window. */
-export function isSameWindow(a: LimitReading, b: LimitReading): boolean {
+function isSameWindow(a: LimitReading, b: LimitReading): boolean {
   return Math.abs(a.resetsAt - b.resetsAt) < SAME_WINDOW
 }
 

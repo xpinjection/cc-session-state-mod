@@ -3,13 +3,13 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 import type { FiveHourReading } from '../../types'
-import { cacheEngine, fiveHour, fiveHourShown, pillKeys, promptCache, quiet, reading, store } from '../testkit'
+import { cacheEngine, fiveHour, fiveHourShown, onDay, pillKeys, promptCache, quiet, reading, store } from '../testkit'
 import { LOOKS } from './bar'
 
 const HOUR = 3_600_000
 
 /** A local time on 5 December 2026, as the card's clock times read it. */
-const at = (hours: number, minutes: number, seconds = 0) => new Date(2026, 11, 5, hours, minutes, seconds).getTime()
+const at = onDay(5)
 
 /** The engine beneath at `now`, with `held` as the session's 5-hour reading. */
 function holding(on: On, held: FiveHourReading | null, now: number) {

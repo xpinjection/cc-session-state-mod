@@ -19,6 +19,7 @@ import {
   slash,
   type CacheWorld,
   type ForkAnswer,
+  onDay,
 } from '../testkit'
 import { PING_PROMPT } from './warm'
 
@@ -28,7 +29,7 @@ const OPUS = 'claude-opus-5-5'
 const SONNET = 'claude-sonnet-5-5'
 
 /** A time today in the local time zone. */
-const at = (hour: number, minute: number, second = 0) => new Date(2026, 11, 6, hour, minute, second).getTime()
+const at = onDay(6)
 
 /**
  * A session at 14:40 whose 1-hour cache expires at 15:30, with a kept value

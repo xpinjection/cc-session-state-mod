@@ -19,7 +19,7 @@ export type SevenDayView = {
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
-export const WEEK = 7 * 24 * HOUR
+const WEEK = 7 * 24 * HOUR
 /** The week's first hours, when the pace gives no color. */
 const GRACE = 4 * HOUR
 

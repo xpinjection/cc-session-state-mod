@@ -5,7 +5,7 @@ import { expect, test } from 'claude-code/testing'
 import type { ModelForkResult, SessionPromptCache } from 'claude-code'
 
 import type { Cache } from '../../types'
-import { cache, promptCache } from '../testkit'
+import { cache, onDay, promptCache } from '../testkit'
 import {
   afterPing,
   armed,
@@ -25,7 +25,7 @@ const OPUS = 'claude-opus-5-5'
 const SONNET = 'claude-sonnet-5-5'
 
 /** A time today in the local time zone. */
-const at = (hour: number, minute: number, second = 0) => new Date(2026, 11, 6, hour, minute, second).getTime()
+const at = onDay(6)
 
 /** A window armed by a press at 14:40, until 22:40. */
 const pressed = (fields: Partial<WarmingOn> = {}): WarmingOn => ({ ...armed(at(14, 40), 'session-1'), ...fields })

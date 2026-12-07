@@ -45,9 +45,11 @@ The ended agents are taken in reverse transcript order, then sorted by that star
 - Comparing only with records that are still listed would place an agent with no Agent call wrongly once the records near it leave the list, typically within minutes.
 - Keeping a start time in each record would add a field to the `$.state` contract for an ordering detail.
 
-### The label check compares the line it would show
+### The label check compares the label and its first line
 
-The progress line is left out when `labelLine(listed.label)`, the line it would draw, equals the description. Today the check compares the whole label.
+The progress line is left out when the whole trimmed label, or its first line before it is cut to fit, equals the description. Today the check compares the whole label alone.
+
+*Alternative:* comparing `labelLine(listed.label)`, the line the card would draw, was the first plan. Review found that it misses every description longer than a label line, since that line is cut with `…`. Claude Code labels an agent with its description until the agent reports progress, so such a description would show twice.
 
 ### The 5-hour look's redraw is guarded as the 7-day one is
 

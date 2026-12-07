@@ -1,5 +1,6 @@
-// The band's blocks, in the order their pills show: a new block is one more
-// file and one more line here.
+// The band's blocks, in the order their pills show. A new block is a folder of
+// its own under src/, one more line here, a `register` line in src/index.ts,
+// and its values in types/index.d.ts.
 import type { DesktopUi, Pill } from './band'
 import type { EngineInterface } from 'claude-code'
 import { cachePill } from './cache/pill'

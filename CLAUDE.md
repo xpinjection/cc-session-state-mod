@@ -9,7 +9,7 @@ A configurable Claude Code mod for the Claude desktop app. It shows session-stat
 The repository root is the plugin `session-state`: `.claude-plugin/plugin.json`, `hooks/hooks.json` (pointing at `src/index.ts`) and the `$.state` contract in `types/index.d.ts`.
 
 - `src/band.tsx` draws the band: one `AbovePrompt` row of pills on the desktop surface only.
-- `src/blocks.ts` lists the blocks in the order their pills show. A new block is a folder under `src/` (as `src/context/`) plus one line in `blocks.ts`; it returns a `Pill` description or `null`.
+- `src/blocks.ts` lists the blocks in the order their pills show. A new block is a folder under `src/` (as `src/context/`), one line in `blocks.ts`, a `register` line in `src/index.ts` and its values in `types/index.d.ts`; its pill function returns a `Pill` description or `null`.
 - A block declares its kept values in `types/index.d.ts` and writes them through one helper that always passes `lasts: "transcript"`; it checks every value the engine restores before use.
 - A value that belongs to the account, not to the conversation, is a session value written without `lasts`, through a helper of its own that says why, and shared among sessions through `$.store`: the five-hour block's `fiveHour` (add-five-hour-block) and the seven-day block's `sevenDay` (add-seven-day-block).
 - A value read again from the main conversation's transcript in each new process is a session value written without `lasts`, through a helper of its own that says why, so a rewind, a branch or a resume never brings an old one back: the subagents block's `subagents` (add-subagents-block).

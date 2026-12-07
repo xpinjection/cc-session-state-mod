@@ -9,6 +9,7 @@ import {
   cacheEngine,
   elementsOf,
   fiveHour,
+  localTime,
   measuredWeek,
   pillKeys,
   promptCache,
@@ -24,7 +25,7 @@ const HOUR = 3_600_000
 const MIN = 60_000
 
 /** A local time in December 2026, as the card's days and clock times read it. */
-const at = (day: number, hours: number, minutes: number, seconds = 0) => new Date(2026, 11, day, hours, minutes, seconds).getTime()
+const at = localTime
 
 /** The week from Friday 4 December 10:00 to Friday 11 December 10:00. */
 const START = at(4, 10, 0)

@@ -95,6 +95,32 @@ function countedAgents(value: Subagents, list: readonly AgentInfo[]): Counted[] 
 
 const isActive = (agent: Counted) => agent.listed !== undefined && ACTIVE.has(agent.listed.status)
 
+/**
+ * When an agent started, as far as the mod can tell: the list's start while
+ * Claude Code lists it; otherwise, when it ended in this process, its end less
+ * its length, or its end alone when its length is not known; otherwise null,
+ * a record from an earlier process, which started before every agent listed.
+ */
+function startOf(agent: Counted, value: Subagents): number | null {
+  if (agent.listed !== undefined) return agent.listed.startTime
+  const endedAt = value.endedAt[agent.id]
+  return endedAt === undefined ? null : endedAt - (agent.record?.tookMs ?? 0)
+}
+
+/**
+ * The ended agents, those that started last first: reverse transcript order,
+ * then a stable sort by start, so the agents with no start known come last and
+ * keep that order among themselves.
+ */
+function endedNewestFirst(counted: readonly Counted[], value: Subagents): Counted[] {
+  return counted
+    .filter(agent => !isActive(agent))
+    .reverse()
+    .map(agent => ({ agent, start: startOf(agent, value) ?? -Infinity }))
+    .sort((a, b) => (a.start === b.start ? 0 : b.start - a.start))
+    .map(({ agent }) => agent)
+}
+
 /** The time part of an agent's line, or null when not known. */
 function timeOf(agent: Counted, value: Subagents, now: number): string | null {
   const { record, listed } = agent
@@ -119,9 +145,14 @@ function contextOf(agent: Counted): string | null {
   return tokens === null ? null : short(tokens)
 }
 
+/** A progress label's first line, trimmed. */
+function firstLine(label: string): string {
+  return (label.trim().split('\n')[0] ?? '').trim()
+}
+
 /** A progress label's first line, cut to fit the card. */
 function labelLine(label: string): string {
-  const first = (label.trim().split('\n')[0] ?? '').trim()
+  const first = firstLine(label)
   return first.length > LABEL_LENGTH ? `${first.slice(0, LABEL_LENGTH - 1).trimEnd()}…` : first
 }
 
@@ -142,8 +173,10 @@ function agentLines(agent: Counted, value: Subagents, now: number): ViewLine[] {
   const lines: ViewLine[] = [head]
   if (description !== '') lines.push({ text: description, isDim: true })
   if (isActive(agent) && listed !== undefined) {
+    // Left out when it repeats the description: the whole label, or its first line before the cut.
+    const repeats = listed.label.trim() === description || firstLine(listed.label) === description
     const label = labelLine(listed.label)
-    if (label !== '' && listed.label.trim() !== description) lines.push({ text: label, isDim: true })
+    if (label !== '' && !repeats) lines.push({ text: label, isDim: true })
   }
   return lines
 }
@@ -205,7 +238,7 @@ export function subagentsView(
   const counted = countedAgents(value, list)
   if (counted.length === 0) return null
   const active = counted.filter(isActive).sort((a, b) => (b.listed?.startTime ?? 0) - (a.listed?.startTime ?? 0))
-  const ended = counted.filter(agent => !isActive(agent)).reverse()
+  const ended = endedNewestFirst(counted, value)
   const ids = counted.map(agent => agent.id)
   const page = pageShown(held, ids)
   const shown = [...active, ...ended].slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)

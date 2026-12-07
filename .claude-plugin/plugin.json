@@ -1,7 +1,7 @@
 {
   "name": "session-state",
-  "version": "0.1.0",
-  "description": "A band above the prompt box in the Claude desktop app that shows the session's state, starting with the context pill.",
+  "version": "0.2.0",
+  "description": "A band above the prompt box in the Claude desktop app that shows the session's state: the context size, the 5-hour and 7-day usage limits, the prompt cache, which it can keep warm, and the subagents.",
   "author": {
     "name": "Mikalai Alimenkou"
   },

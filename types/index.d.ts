@@ -57,7 +57,8 @@ export type CacheMiss = {
 /**
  * What the cache block keeps of the main conversation's prompt cache, kept
  * with the conversation (`lasts: "transcript"`). Claude Code's own figures
- * are read while drawing, never kept.
+ * are read while drawing; the value holds their expiry and lifetime
+ * (`expiresAt`, `ttl`), to draw from before the figures come.
  */
 export type Cache = {
   /** The tokens the last main-thread request read from and wrote to the cache. */

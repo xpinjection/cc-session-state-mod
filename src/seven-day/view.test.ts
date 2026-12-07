@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { SevenDayReading } from '../../types'
+import { localTime } from '../testkit'
 import { dayDate } from './format'
 import { nextLook, sevenDayView } from './view'
 
@@ -10,7 +11,7 @@ const MIN = 60_000
 const SEC = 1_000
 
 /** A local time in December 2026, as the card's days and clock times read it. */
-const at = (day: number, hours: number, minutes: number, seconds = 0) => new Date(2026, 11, day, hours, minutes, seconds).getTime()
+const at = localTime
 
 /** The week from Friday 4 December 10:00 to Friday 11 December 10:00. */
 const START = at(4, 10, 0)

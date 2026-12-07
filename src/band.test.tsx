@@ -2,9 +2,27 @@ import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
 import { drawPill } from './band'
-import { BAND, elementsOf, kept, pillKeys, quiet, reading, sevenDay, store } from './testkit'
+import {
+  BAND,
+  agents,
+  cacheEngine,
+  elementsOf,
+  fiveHour,
+  kept,
+  listedAgent,
+  pillKeys,
+  promptCache,
+  quiet,
+  reading,
+  sevenDay,
+  store,
+  subagent,
+  subagents,
+} from './testkit'
 
-const DAY = 86_400_000
+const MIN = 60_000
+const HOUR = 60 * MIN
+const DAY = 24 * HOUR
 
 const SURFACES = ['terminal', 'desktop'] as const
 
@@ -109,20 +127,35 @@ test('once the survey closes, the band is drawn again with its pill', async ($, 
 })
 
 test('a narrow window keeps every pill whole: it wraps the row, never the pill', async ($, on) => {
-  kept(on, reading())
+  // Every block has a pill to show: a context reading, both limit readings, a
+  // warm prompt cache, and an ended agent beside a running one.
+  mock.clock(on, { now: DAY })
+  on('ui.invalidate', () => ({ value: undefined }))
+  store(on)
+  cacheEngine(on, { promptCache: promptCache({ expiresAt: DAY + 40 * MIN }), model: 'claude-opus-5-5', sessionId: 'session-1' })
+  on('state.get', { plugin: 'session-state', key: 'reading' }, () => ({ value: { value: reading(), version: 1 } }))
+  on('state.get', { plugin: 'session-state', key: 'fiveHour' }, () => ({
+    value: { value: fiveHour({ at: DAY, resetsAt: DAY + HOUR }), version: 1 },
+  }))
+  on('state.get', { plugin: 'session-state', key: 'sevenDay' }, () => ({ value: { value: sevenDay({ at: DAY }), version: 1 } }))
+  const running = subagents({ agents: [subagent({ id: 'a1', end: 'completed', tookMs: MIN }), subagent({ id: 'r1' })], hasSpawned: true })
+  on('state.get', { plugin: 'session-state', key: 'subagents' }, () => ({ value: { value: running, version: 1 } }))
+  agents(on).list = [listedAgent({ id: 'r1', startTime: DAY - MIN })]
 
-  const drawn = []
-  for (const bodyColumns of [120, 16]) {
-    const ui = await $.ui.mount({ ...BAND, surface: 'desktop', props: { ...BAND.props, bodyColumns } })
-    drawn.push(await ui.drawn())
-    await ui.unmount()
+  // The band never reads the window's width: the row's wrap and each pill's
+  // fixed width are what move a pill onto another line instead of shrinking it.
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const row = await ui.drawn()
+  await ui.unmount()
+  const pills = elementsOf(row, el => el.props?.borderStyle === 'round' && el.props?.key !== undefined)
+
+  expect((row as { props: Record<string, unknown> }).props).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap' })
+  expect(pills.map(pill => pill.props?.key)).toEqual(['context', 'five-hour', 'seven-day', 'cache', 'subagents'])
+  for (const pill of pills) {
+    expect(pill.props).toMatchObject({ flexShrink: 0 })
+    // No text in a pill sets a wrap of its own: at the pill's full width, none breaks or is cut.
+    expect(elementsOf(pill, el => el.type === 'Text' && el.props?.wrap !== undefined)).toHaveLength(0)
   }
-
-  // The same tree at any width: a row that wraps, pills that never shrink.
-  expect(drawn[1]).toEqual(drawn[0])
-  const [pill] = elementsOf(drawn[1], el => el.props?.key === 'context')
-  expect(pill?.props).toMatchObject({ flexShrink: 0 })
-  expect(elementsOf(pill, el => el.type === 'Text' && el.props?.wrap !== undefined)).toHaveLength(0)
 })
 
 test("a block that cannot work out its pill leaves out only its own: the others are drawn in the band's order", async ($, on) => {

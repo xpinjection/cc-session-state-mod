@@ -3,14 +3,16 @@ import { expect, test } from 'claude-code/testing'
 import type { PromptCacheMissCause, SessionPromptCache } from 'claude-code'
 
 import type { Cache, Warming } from '../../types'
-import { cache, promptCache } from '../testkit'
+import { cache, onDay, promptCache } from '../testkit'
 import { cacheView, nextChange, type CacheInput } from './view'
 import { armed, stoppedBy, type WarmingOn } from './warm'
 
 const MIN = 60_000
 const SEC = 1_000
+/** A time today in the local time zone. */
+const at = onDay(5)
 /** 14:52 today in the local time zone, the expiry most scenarios use. */
-const AT_1452 = new Date(2026, 11, 5, 14, 52).getTime()
+const AT_1452 = at(14, 52)
 const OPUS = 'claude-opus-5-5'
 const SONNET = 'claude-sonnet-5-5'
 
@@ -238,9 +240,6 @@ test('the next change is when the minutes shown drop, or the expiry under a minu
 })
 
 // ---- 4.1 Keeping the cache warm
-
-/** A time today in the local time zone. */
-const at = (hour: number, minute: number) => new Date(2026, 11, 5, hour, minute).getTime()
 
 /** A window armed by a press at 14:40, until 22:40. */
 const pressed = (fields: Partial<WarmingOn> = {}): WarmingOn => ({ ...armed(at(14, 40), 'session-1'), ...fields })
