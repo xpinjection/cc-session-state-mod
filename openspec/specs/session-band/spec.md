@@ -129,8 +129,8 @@ A button in the band SHALL act only when the person presses it, and SHALL do onl
 - **THEN** nothing happens beyond the drawing
 
 #### Scenario: Work that goes on after the press
-- **WHEN** the person presses `keep warm 8h`
-- **THEN** pings go out only within the 8 hours and until the person presses `stop`, and none of them adds anything the model reads to the conversation
+- **WHEN** the person presses `2h`, `4h` or `8h` on the cache card
+- **THEN** pings go out only within that many hours of the press and until the person presses `stop`, and none of them adds anything the model reads to the conversation
 
 ### Requirement: Transcript read through Claude Code
 A block that reads the main conversation's transcript SHALL read it through Claude Code, keep what it read only for the running Claude Code process, and neither store it nor send it anywhere.
