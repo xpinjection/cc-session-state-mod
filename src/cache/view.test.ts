@@ -242,6 +242,12 @@ test('after a switch between two ids of one model the card shows the ids as give
     'Model changed: claude-opus-5-5 → claude-opus-5-5[1m]',
     '  The cache stays with claude-opus-5-5: the next message writes 741k again',
   ])
+  // Long ids are shortened as other ids are, and still differ.
+  const us = 'us.anthropic.claude-sonnet-4-5-20250929-v1:0'
+  const global = 'global.anthropic.claude-sonnet-4-5-20250929-v1:0'
+  expect(cardOf(view(30 * MIN, {}, cache({ model: us }), global))?.[0]).toBe(
+    'Model changed: us.anthropic.cl…-5-20250929-v1:0 → global.anthropi…-5-20250929-v1:0',
+  )
 })
 
 test("a miss ends the card with Claude Code's causes and the tokens written again", () => {

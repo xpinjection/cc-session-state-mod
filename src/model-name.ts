@@ -37,6 +37,14 @@ export function modelName(id: string): string {
     const [, major = '', minor, family = ''] = oldForm
     return named(family, major, minor)
   }
+  return shortId(id)
+}
+
+/**
+ * An id as given, and one longer than 32 characters as its first 15 and
+ * last 16 with an ellipsis between, so it never stretches a card.
+ */
+export function shortId(id: string): string {
   return id.length > MAX_SHOWN ? `${id.slice(0, HEAD)}…${id.slice(-TAIL)}` : id
 }
 

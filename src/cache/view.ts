@@ -6,7 +6,7 @@ import type { SessionPromptCache } from 'claude-code'
 import type { Cache, Warming, WarmingStop } from '../../types'
 import type { BandButton, CardLine } from '../band'
 import { short } from '../context/format'
-import { modelName } from '../model-name'
+import { modelName, shortId } from '../model-name'
 import { causeWords } from './causes'
 import { clockTime, minutesLeft, minutesShown } from './format'
 import type { Tone } from './hourglass'
@@ -271,9 +271,10 @@ function describe(
       }
     case 'model-changed': {
       // Two ids of one model (a window suffix, a date, another provider
-      // prefix) give the same name: the ids as given tell them apart.
+      // prefix) give the same name: the ids tell them apart, shortened as
+      // other ids are so that an ARN does not stretch the card.
       const named = [modelName(kept?.model ?? ''), modelName(model)]
-      const [earlier, current] = named[0] === named[1] ? [kept?.model ?? '', model] : named
+      const [earlier, current] = named[0] === named[1] ? [shortId(kept?.model ?? ''), shortId(model)] : named
       return {
         tone: 'amber',
         text: `model changed · ${tokens} to rewrite`,
