@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Model names
-Wherever the band names a model, it SHALL give the family and version, as `Opus 5.5`, when the model's id holds a Claude model, `claude-<family>-<major>[-<minor>]` or the older `claude-<major>[-<minor>]-<family>`, whatever prefix, date or suffix surrounds it. Any other id SHALL be shown as given, and one longer than 32 characters as its first 15 and last 16 characters with an ellipsis between.
+Wherever the band names a model, it SHALL give the family and version, as `Opus 5.5`, when the model's id holds a Claude model, `claude-<family>-<major>[-<minor>]`, a gateway's `claude-<family>-<major>.<minor>` or the older `claude-<major>[-<minor>]-<family>`, whatever prefix, date or suffix surrounds it. Any other id SHALL be shown as given, and one longer than 32 characters as its first 15 and last 16 characters with an ellipsis between.
 
 #### Scenario: Anthropic id
 - **WHEN** the band names the model `claude-haiku-5-5`
@@ -23,6 +23,10 @@ Wherever the band names a model, it SHALL give the family and version, as `Opus 
 
 #### Scenario: Vertex id
 - **WHEN** the band names the model `claude-sonnet-4-5@20250929`
+- **THEN** it reads `Sonnet 4.5`
+
+#### Scenario: Gateway id with a dotted version
+- **WHEN** the band names the model `anthropic/claude-sonnet-4.5`
 - **THEN** it reads `Sonnet 4.5`
 
 #### Scenario: Date with no minor version

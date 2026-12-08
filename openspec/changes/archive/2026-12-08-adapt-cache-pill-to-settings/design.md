@@ -49,6 +49,8 @@ caching-off   kept !== null && kept.cached === 0
                     'Each message sends the whole conversation uncached'   (dim)
 ```
 
+For a request that cached nothing, `afterRequest` keeps as `model` the model that answered it (`turn.step`'s `usage.model`), not `$.session.model()`, so a fallback's caching off is not put on the session's model. Every other request keeps the session's model, which the switch warning compares. The `caching-off` state comes first, so that model shows nowhere else, and the next request that caches puts the session's back (from the code review).
+
 The state needs neither Claude Code's figures nor the time, so it shows the same before the figures, after a restart or a resume, and after a rewind or a branch to a point where it held. The next request that caches anything writes a `cached` above 0 and ends it. It comes ahead of `compacted`: after a compaction while caching is off, the next message writes no new cache either.
 
 Alternatives considered:
@@ -82,7 +84,8 @@ Alternative: a softer text (`lapsed`). Rejected: the tokens to rewrite are as tr
 ```
 1. Look in the id's last '/' segment for a Claude model, anywhere in it:
      new form  claude-<family>-<major>[-<minor>]   family [a-z]+, major and minor 1-2 digits,
-                                                   a minor never followed by another digit
+                                                   a minor never followed by another digit;
+                                                   a gateway's '.<minor>' read as the minor
      old form  claude-<major>[-<minor>]-<family>
    so that a prefix (us.anthropic., global.anthropic., anthropic.), a date (-20250929),
    a version (-v1:0, @20250929) or a suffix ([1m]) around it is ignored.
@@ -95,7 +98,7 @@ A minor of one or two digits that no digit follows is what stops `claude-opus-4-
 Callers:
 
 - `src/subagents/view.ts`, for the agent line, as today.
-- `src/cache/view.ts`, for the model-switch card's two lines and the `cache off` card.
+- `src/cache/view.ts`, for the model-switch card's two lines and the `cache off` card. When both models of a switch read as the same name (`claude-opus-5-5` and `claude-opus-5-5[1m]`, or two providers' prefixes), the card gives the ids through `shortId`, the same shortening, so that it still says what changed without an ARN stretching it (from the code review).
 
 The keep-warm lines name no model.
 

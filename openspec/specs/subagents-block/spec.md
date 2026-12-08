@@ -144,7 +144,7 @@ The card SHALL keep showing the page last turned to while the pointer leaves and
 - **THEN** the card shows its first page
 
 ### Requirement: Agent line
-Each agent's line in the card SHALL give its type, its model, its time and its context size, in that order, each left out while not known. A dim line under it SHALL give the task's short description, and while the agent is active a further dim line SHALL give its progress label when the label differs from the description.
+Each agent's line in the card SHALL give its type, its model by the band's model names, its time and its context size, in that order, each left out while not known. A dim line under it SHALL give the task's short description, and while the agent is active a further dim line SHALL give its progress label when the label differs from the description.
 
 #### Scenario: Active agent
 - **WHEN** an `Explore` agent on `claude-haiku-5-5` has run for 2 minutes 10 seconds, uses 38,000 tokens of a 200,000-token window, was given `Find the agent API` and reports `Reading the types`
@@ -158,9 +158,13 @@ Each agent's line in the card SHALL give its type, its model, its time and its c
 - **WHEN** a `web-fetch` agent on `claude-haiku-5-5` took 61 seconds and its last request reached 64,655 tokens
 - **THEN** its line reads `web-fetch · Haiku 5.5 · ✓ 1 min · 64.7k`, with its task's description dim under it
 
+#### Scenario: Model on a cloud provider
+- **WHEN** an `Explore` agent runs on `us.anthropic.claude-haiku-4-5-20251001-v1:0`
+- **THEN** its line names the model `Haiku 4.5`
+
 #### Scenario: Model not readable
-- **WHEN** an agent's model id is not of the form `claude-<family>-<version>`
-- **THEN** the line shows the id as given
+- **WHEN** an agent's model id holds no Claude model, such as the deployment name `my-deployment`
+- **THEN** the line shows the id as given, shortened when longer than 32 characters
 
 ### Requirement: Time
 The time SHALL be how long an active agent has run since it started, and how long an ended agent took, rounded down: under a minute in seconds (`45 s`), under an hour in whole minutes (`2 min`), from an hour in hours and minutes (`1h 5m`). A sign before it SHALL tell how the agent stands: `●` while it is active, `✓` once it completed, `✗` once it failed and `■` once it was stopped, as `● 2 min` or `✗ 45 s`.

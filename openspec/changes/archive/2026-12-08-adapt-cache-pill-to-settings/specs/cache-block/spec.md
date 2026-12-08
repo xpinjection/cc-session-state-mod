@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Caching off
-When the conversation's last main-thread request read nothing from the cache and wrote nothing to it, as when prompt caching is off for its model, the pill SHALL show `cache off`, dimmed. Its card SHALL say that prompt caching is off for that request's model and that each message sends the whole conversation uncached. The state SHALL end with the first main-thread request that caches something.
+When the conversation's last main-thread request read nothing from the cache and wrote nothing to it, as when prompt caching is off for its model, the pill SHALL show `cache off`, dimmed. Its card SHALL say that prompt caching is off for the model that answered that request, a fallback's when one answered, and that each message sends the whole conversation uncached. The state SHALL end with the first main-thread request that caches something.
 
 #### Scenario: Caching off for the session
 - **WHEN** prompt caching is off for the session, and the first response comes back on `claude-opus-5-5` having read and written nothing from the cache
@@ -12,6 +12,10 @@ When the conversation's last main-thread request read nothing from the cache and
 #### Scenario: Switch to a model with caching off
 - **WHEN** the cache is warm on `claude-opus-5-5`, the session is switched to `claude-haiku-5-5`, whose caching is off, and a message is sent that reads and writes nothing from the cache
 - **THEN** the pill shows `cache off` dimmed with no `missed` mark, and its card reads `Prompt caching is off for Haiku 5.5`
+
+#### Scenario: Fallback model with caching off
+- **WHEN** the session is on `claude-opus-5-5`, and a request is answered by `claude-sonnet-5-5`, whose caching is off, having read and written nothing from the cache
+- **THEN** the pill shows `cache off` dimmed, and its card reads `Prompt caching is off for Sonnet 5.5`
 
 #### Scenario: Back to a model that caches
 - **WHEN** the pill shows `cache off` and the next main-thread request writes 77,000 tokens to the cache
@@ -119,7 +123,7 @@ After a compaction of the main conversation, or after Claude Code clears old too
 - **THEN** the pill shows the new cache's time left
 
 ### Requirement: Hover card after a model switch
-After a model switch while warm, the card SHALL name both models by the band's model names, say that the cache stays with the earlier one, and say until when switching back finds it.
+After a model switch while warm, the card SHALL name both models by the band's model names, say that the cache stays with the earlier one, and say until when switching back finds it. When both ids read as the same name, as two ids of one model do, it SHALL give the ids instead, each longer than 32 characters shortened as the band's model names shorten other ids.
 
 #### Scenario: Switched from one model to another
 - **WHEN** the pointer is over the pill after a switch from `claude-opus-5-5` to `claude-sonnet-5-5` while the cache is warm until 14:52
@@ -128,3 +132,7 @@ After a model switch while warm, the card SHALL name both models by the band's m
 #### Scenario: Provider model ids
 - **WHEN** the pointer is over the pill after a switch from `us.anthropic.claude-sonnet-4-5-20250929-v1:0` to `us.anthropic.claude-haiku-4-5-20251001-v1:0` while the cache is warm
 - **THEN** the card's first line reads `Model changed: Sonnet 4.5 → Haiku 4.5`
+
+#### Scenario: Two ids of one model
+- **WHEN** the pointer is over the pill after a switch from `claude-opus-5-5` to `claude-opus-5-5[1m]` while the cache is warm
+- **THEN** the card reads `Model changed: claude-opus-5-5 → claude-opus-5-5[1m]`, then `The cache stays with claude-opus-5-5: the next message writes 741k again`
