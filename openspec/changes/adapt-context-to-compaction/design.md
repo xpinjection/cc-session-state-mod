@@ -13,7 +13,6 @@ The API facts this design leans on, from the typings of the build the mod runs o
   - `autocompactSource`, saying who set that window: `env` (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`), `settings`, the account, an experiment, the model's default, or `auto`.
 - `context.tokens` is the input side of the last response, and `context.window` the model's window: the figures the pill already reads.
 - `$.command.list()` returns the slash commands the person can run now.
-- `$.env.get(name)` takes a string literal, which `claude plugin validate` lists.
 - Claude Code docs (env-vars, settings): `DISABLE_AUTO_COMPACT` turns off auto and idle compaction over `autoCompactEnabled`, and `/compact` still works. `DISABLE_COMPACT` turns off all compaction, `/compact` included. `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` (1 to 100) and `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (100,000 tokens or more) move the point. The docs give no default point.
 - `session.compact` resolves with `tokensBefore?` and `tokensAfter?` (the probe compares `tokensBefore` with the threshold).
 
@@ -89,17 +88,22 @@ Alternative: two flat fields (`compactAt: number | null`, `autoCompact: boolean 
 
 The share is then `round(tokens / at * 100)`, clamped to 0..100, for `auto`. Otherwise it is today's `context.percent`, or `tokens / window`.
 
-Should the probe show `/compact` still listed with `DISABLE_COMPACT=1`, step 3 reads `$.env.get('DISABLE_COMPACT')` in its place. A value Claude Code counts as set (`1`, `true`, `yes`, `on`, any case) gives `off`, and anything else `manual`. Task 1.2 records which way was taken. The env read is the fallback, not the first choice: the command list shows the effect whatever turned compaction off, the variable only one cause.
+The probe saw `DISABLE_COMPACT=1` take `compact` out of the command list and leave `isAutoCompactEnabled` false (Findings). So the command list tells compaction off from auto-compact off, and the `off` test stays in step 3, made only while auto-compact is off. No variable is read. The list shows the effect whatever turned compaction off, where a variable would show only one cause.
+
+The point is used as Claude Code reports it. `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` moves where auto-compact runs without moving the reported point (Findings). At the person's choice, the block does not correct for it, and the README says that with the variable set, auto-compact runs before the pill reaches Compact soon.
 
 Alternatives considered:
 
+- `$.env.get('DISABLE_COMPACT')` in place of the command list. Rejected: the list already shows it, and other causes too.
 - `$.config.list()`, the `autoCompact` row. Rejected: it shows the `/config` toggle alone, misses `DISABLE_AUTO_COMPACT`, and gives no point.
 - Reading `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW` and the model's window, and working out the point in the mod. Rejected: it copies a formula Claude Code owns and that the docs do not give, and it would drift on the next build.
 - `breakdown: 'full'`. Rejected: it sends a token-count request per tool and memory file.
 
 ### When the state is read
 
-The state is read with every reading: at the main thread's `turn.complete` with `usage`, and at `session.start` when nothing is kept. Those are the readings the block takes today, so a model switch, a `/config` toggle or a new value of a variable shows from the next one. A compaction marks the reading stale and keeps its compaction state. A restore brings the state back as kept, and a fork's restore keeps it too: it describes the point the conversation was at.
+The state is read with every reading at the main thread's `turn.complete` with `usage`, so a model switch, a `/config` toggle or a new value of a variable shows from the next one. A summary breakdown took 9 to 131 ms in the probe (Findings), so it is read at every such reading, and no kept state is carried forward. A compaction marks the reading stale and keeps its compaction state. A restore brings the state back as kept, and a fork's restore keeps it too: it describes the point the conversation was at.
+
+The reading at `session.start`, taken when nothing is kept, makes the plain `usage()` call alone, as today, and keeps compaction null. Before a new process's first request Claude Code reports a provisional point: 967,000 from the model's default, where 367,000 applies once the first request has gone out (Findings). `session.start` cannot tell a new process from a reload of a running one. So that reading measures against the window with no line on compaction, at the person's choice, and the next turn's reading fills the state in.
 
 Alternative: a `config.set` hook on `{ key: 'autoCompact' }` that re-reads at once. Rejected for this change: it catches only the `/config` toggle, and the next reading catches every cause. The proposal leaves it out of scope.
 
@@ -136,17 +140,18 @@ Then, dim, the stale line (`Size updates after the next response`) or the change
 The test kit gets two stand-ins:
 
 - a `session.usage` stand-in that answers a call with `breakdown: 'summary'` with a breakdown whose `isAutoCompactEnabled` and `autoCompactThreshold` a test chooses;
-- a `command.list` stand-in that lists `compact` or not.
+- a `command.list` stand-in that lists `compact` or not, or rejects.
 
 Existing tests keep their stand-ins, which answer with no breakdown, so their readings have compaction null and their cards stay as they are. The live-size tests from show-context-during-turn pass unchanged for the same reason.
 
 ## Risks / Trade-offs
 
-- [The reported `autoCompactThreshold` may not be where auto-compact actually runs: Claude Code may compare its own count, not `context.tokens`] → The show-context-during-turn probe already saw it run before the point: with the last response 16% under it (81,600 against 97,000), on a 130,000-token compaction window. Probe task 1.1, run (e), compares `tokensBefore` of each auto compaction, and the last response's size before it, with the threshold, at the default window as well as a smaller one. Should they differ by more than a few percent, the design records the gap and the share keeps the reported point. The card says `on at 213k`, which is what Claude Code reports.
-- [A summary breakdown may be slow: it estimates every category] → The probe times it at each turn's end. It runs after `next(e)`, so the turn has already ended for the person. Should it take more than about 200 ms, the block reads it only when the model or the window differs from the kept reading's, and otherwise carries the kept compaction state forward. A `/config` toggle then shows after the next model switch or restart, a trade-off recorded in the design if taken.
-- [`/compact` may stay in the command list with `DISABLE_COMPACT=1`] → The `DISABLE_COMPACT` fallback above. It misses any other way compaction could be off, and those then read as `manual`: `Compact soon` and `Auto-compact is off`, which is today's look and not wrong for a person who can still free the window.
-- [`isAutoCompactEnabled` may read true with `DISABLE_COMPACT=1`] → The probe checks it. Should it, the `off` test moves ahead of step 2, run only when the threshold is absent.
-- [A breakdown may be absent at `session.start` in a new process, before a session is bound] → That reading has compaction null and draws as today, and the next turn's reading fills it in.
+- [Auto-compact runs before the reported point] → It runs when the next request would cross the point, so the last response's size, and the share, can be up to one tool result short of it. In the probe that was 86% to 98% of the point with 16k- to 21k-token tool results (Findings). The share keeps the reported point, and the card says `on at 213k`, which is what Claude Code reports. At the default point of 367,000 a 20k-token tool result is about 5% of it, inside the Compact soon band.
+- [`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` moves where auto-compact runs, not the reported point] → With it set, auto-compact runs before the pill reaches Compact soon (at 60%, near 70,000 to 75,000 tokens against a reported 97,000). Kept as reported at the person's choice, and the README says so.
+- [The reported point is provisional before a new process's first request] → The `session.start` reading keeps compaction null (see When the state is read). A turn's reading always follows a request, so it reads the point that applies.
+- [A summary breakdown may be slow: it estimates every category] → 9 to 131 ms in the probe, made after `next(e)`, when the turn has already ended for the person.
+- [Another cause could leave `/compact` listed while compaction cannot run] → It reads as `manual`: `Compact soon` and `Auto-compact is off`, which is today's look. `DISABLE_COMPACT`, the one cause the docs give, takes `/compact` out of the list.
+- [No session bound, as after the process has ended] → The summary call answers with no breakdown and the command list rejects (Findings): compaction null, or `manual` from a list that rejects.
 - [Share past 100 before compaction runs] → Clamped to 100, so the pill shows Compact soon. The size beside it still shows the true count.
 - [A reading kept by this change, read by an older copy of the mod after a rollback] → The older `asReading` ignores the unknown field and draws against the window as it always did.
 
@@ -160,4 +165,30 @@ None beyond loading the mod. A reading kept before this change has no `compactio
 
 ## Findings
 
-To be filled in by task 1.1.
+From the task 1.1 probe, run on 8 December 2026 on Windows. Each step ran in its own CLI process (Claude Code 2.1.337), `claude -p` over stream-json with one message per turn, started in a scratch folder outside the repo with the step's variables set for that process alone and `--settings` naming a file that turns `autoCompactEnabled` on or off for it alone. The mod loaded through `CLAUDE_CODE_PLUGIN_DIRS`. Every step ran on Haiku 5.5 unless another model is named. The probe also logged the person's open desktop sessions (Claude Code 2.1.335) as they reloaded.
+
+The auto-compact point:
+
+- Haiku 5.5, Sonnet 5.5 and Opus 5.5 all reported `context.window` 1,000,000.
+- With auto-compact on and no variable, each new process's breakdown at `session.start` gave `autoCompactThreshold` 967,000 (`rawMaxTokens` 1,000,000, `autocompactSource: model-default`). From about its first request on it gave 367,000 (`rawMaxTokens` 400,000, `autocompactSource: experiment`), for all three models. In a process that sent no request, the breakdown still gave 967,000 twenty seconds after `session.start`; in another it gave 367,000 two seconds after, once the first request had gone out. So in a new process the reported point is provisional until its first request.
+- With `CLAUDE_CODE_AUTO_COMPACT_WINDOW=130000` the point was 97,000 (`env`) from `session.start` on.
+- `/model claude-haiku-4-5` moved the breakdown at once: `context.window` 200,000 and the point 167,000 (`rawMaxTokens` 200,000, `auto`). A switch among the 5.5 models (the SDK's `set_model`, or `/model sonnet`) left the point at 367,000.
+- In the desktop sessions, where the person's settings turn auto-compact off: `isAutoCompactEnabled: false`, no threshold, `rawMaxTokens` 1,000,000 (`auto`).
+
+Where auto-compact ran:
+
+- At the point of 97,000, four auto-compactions in one turn: the last response at 95,409, 87,486, 84,780 and 83,757 tokens (98%, 90%, 87% and 86% of the point), `tokensBefore` at 110,247, 101,041, 96,751 and 94,701. Each came before the request that would have carried the turn's next tool result (16k to 21k tokens) past the point, never after a response that, with its tool result, stayed under it. So Claude Code compacts when the next request would cross the point, and the last response's size can be up to one tool result short of it. This explains the show-context-during-turn probe's compactions "before the point".
+- With `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=60` on top, the breakdown still reported 97,000, but auto-compaction ran after responses at 61,161, 62,882 and 66,946 tokens (`tokensBefore` 72,690, 73,726 and 81,922), and not after ones at 40,142 and 45,694: near 70,000 to 75,000 tokens, about 60% of the 130,000-token window. The variable moves where auto-compact runs without moving `autoCompactThreshold`. Claude Code then ended the turn as thrashing (three compactions within three turns of each other).
+- At the default point of 367,000 (a 400,000-token compaction window), one auto-compaction, with the last response at 355,738 tokens (97% of the point) and `tokensBefore` at 366,937. The response before it, at 338,188, was followed by a request and no compaction. That is the same rule at the default window.
+
+Compaction off:
+
+- `DISABLE_AUTO_COMPACT=1`: `isAutoCompactEnabled: false`, no threshold, `compact` in `$.command.list()`, and `/compact` ran (`tokensBefore` 33,837, `tokensAfter` 16,071).
+- `DISABLE_COMPACT=1`: `isAutoCompactEnabled: false`, no threshold, and no `compact` in the command list. `/compact` answered "/compact isn't available in this environment." and raised no `session.compact`. So the command list tells compaction off from auto-compact off, and `isAutoCompactEnabled` did not read true under it.
+- Rewriting the `--settings` file between two turns of one process did not move `isAutoCompactEnabled`. A `/config` toggle cannot be made from `-p`, so whether the breakdown follows it within a process is left to the walk-through.
+
+Cost and timing:
+
+- A summary breakdown took 9 to 75 ms in the CLI processes (contexts up to 115k tokens) and 105 to 131 ms in the desktop sessions holding 251k to 377k tokens. `$.command.list()` took 1 to 6 ms.
+- A breakdown came at every `session.start`, before any response and with no `context.tokens`.
+- A call made after the process had ended found no session bound: the summary call answered with no breakdown, and `$.command.list()` rejected.

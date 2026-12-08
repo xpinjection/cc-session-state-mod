@@ -67,7 +67,7 @@ When compaction is off altogether, so that neither auto-compact nor `/compact` c
 - **THEN** the card names the weather Compact soon
 
 ### Requirement: Compaction state follows the next reading
-The auto-compact point and whether auto-compact and compaction are on SHALL be read with each reading and kept with it. A change to them, such as turning auto-compact off, SHALL show from the next reading. A reload, a restart, a resume, a rewind or a branch SHALL show them as kept, until the next reading.
+The auto-compact point and whether auto-compact and compaction are on SHALL be read with each reading at the end of a main-thread turn and kept with it. A change to them, such as turning auto-compact off, SHALL show from the next reading. A reload, a restart, a resume, a rewind or a branch SHALL show them as kept, until the next reading.
 
 #### Scenario: Auto-compact turned off
 - **WHEN** the pill shows a share of 70% against an auto-compact point of 213,000 tokens and the person turns auto-compact off
@@ -80,6 +80,13 @@ The auto-compact point and whether auto-compact and compaction are on SHALL be r
 #### Scenario: Resume
 - **WHEN** a conversation is resumed whose last reading was measured against an auto-compact point of 213,000 tokens
 - **THEN** the card says `Auto-compact is on at 213k` until the next reading
+
+### Requirement: No compaction state when a session starts
+A reading taken when a session starts with nothing kept SHALL carry no compaction state and SHALL be measured against the window until the next turn's reading, since the point Claude Code reports before the process's first request can change with it.
+
+#### Scenario: Reading when a session starts
+- **WHEN** a conversation with no kept reading is resumed, the context holds 300,000 tokens of a 1,000,000-token window, and Claude Code reports auto-compact on at 967,000 tokens
+- **THEN** the card reads `Cloudy · 30% of 1M`, with no line on what the share is measured against, until the next turn's reading
 
 ### Requirement: Kept compaction state is checked
 A reading that comes back from the conversation SHALL be used only when its compaction state is auto-compact on at a positive whole number of tokens, auto-compact off, compaction off, or none. A reading with none, such as one kept before the compaction state was read, SHALL be used as measured against the window, with the compaction state not known.

@@ -16,7 +16,7 @@ The context pill picks its weather from the share of the model's window in use, 
 
   The change line and the stale line follow as today.
 - During a turn, the size of each response (show-context-during-turn) is measured against what the last reading was measured against, so the weather moves toward Compact soon as the turn goes on. In a first turn, with no reading yet, it is measured against the window until the turn ends.
-- The auto-compact point and whether auto-compact and compaction are on are read with each reading and kept with it, so they follow a model switch or a settings change from the next reading. A rewind, a branch or a resume shows them as kept.
+- The auto-compact point and whether auto-compact and compaction are on are read with each turn's reading and kept with it, so they follow a model switch or a settings change from the next reading. A rewind, a branch or a resume shows them as kept. A reading taken when a session starts with nothing kept measures against the window until the next turn's reading, since the point Claude Code reports before a new process's first request can still change.
 - When Claude Code reports none of this, and for a reading kept before this change, the pill measures against the window and the card shows today's single line (`Cloudy · 37% of 266k`).
 
 Out of scope:
@@ -24,6 +24,7 @@ Out of scope:
 - The window in the card while auto-compact is on.
 - Updating the pill at once when the auto-compact setting changes in `/config`: it follows from the next reading.
 - Idle compaction (`CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`, `idleCompaction`), and a subagent's compaction point.
+- Correcting the point for `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`, which moves where auto-compact runs but not the point Claude Code reports.
 - Settings of the mod's own (thresholds, band names), toasts, and terminal drawing.
 
 ## Capabilities
@@ -39,7 +40,7 @@ None.
 ## Impact
 
 - Code: `src/context/block.ts` reads the compaction state with each reading. `src/context/weather.ts` names the last band from it. `src/context/pill.tsx` draws the new card lines and measures the size during a turn against the kept reading's compaction state. `types/index.d.ts` adds the compaction state to `Reading`. `src/testkit.ts` gets stand-ins for the breakdown and the command list. Tests sit beside each file.
-- API: `$.session.usage({ breakdown: 'summary' })`, which Claude Code works out locally without sending a request, and `$.command.list()` to see whether `/compact` is offered. If the probe shows the list keeps `/compact` while compaction is off, the block falls back to `$.env.get('DISABLE_COMPACT')`. Both calls run in the block's hooks after the event has passed on, never while drawing. No new hook event.
+- API: `$.session.usage({ breakdown: 'summary' })`, which Claude Code works out locally without sending a request, and `$.command.list()` to see whether `/compact` is offered, which `DISABLE_COMPACT` takes out of the list. Both calls run in the block's hooks after the event has passed on, never while drawing. No new hook event.
 - Data: the kept reading gains the auto-compact point and the compaction state. It is still kept with the conversation and nowhere else, never read by the model, and a reading kept before reads as measured against the window.
 - Compatibility: the existing tests' usage stand-ins report no breakdown, so their pills keep today's look.
-- Risk: the show-context-during-turn probe saw auto-compact run before the reported point, on a smaller compaction window. Where it runs at the default window, what a summary breakdown costs per turn, and whether `/compact` leaves the command list when compaction is off are unchecked. The first task's probe settles them, and the design gives a fallback for each.
+- Risk: the first task's probe (design, Findings) saw auto-compact run when the next request would cross the reported point, so the share can be one tool result short of 100% when it runs. It also saw `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` move where auto-compact runs without moving the reported point. The pill keeps the reported point, and the README says so. A summary breakdown took 9 to 131 ms.
