@@ -9,6 +9,7 @@ import {
   cache,
   cacheEngine,
   cacheShown,
+  cachingOffFigures,
   promptCache,
   requests,
   restoredKept,
@@ -18,6 +19,7 @@ import { afterRequest, asCache, freshCauses, registerCacheBlock, restoredCache, 
 
 const OPUS = 'claude-opus-5-5'
 const SONNET = 'claude-sonnet-5-5'
+const HAIKU = 'claude-haiku-5-5'
 
 const world = (fields: Partial<CacheWorld> = {}): CacheWorld => ({
   promptCache: undefined,
@@ -406,6 +408,57 @@ test('a miss on another model than the last request names the model change, with
   expect((await cacheShown($))?.card.at(-2)).toBe('This turn missed the cache: model changed, effort changed')
 })
 
+test('a request that reads and writes nothing, sent on a model whose caching is off, is not a miss', async ($, on) => {
+  const now = world()
+  const send = setup($, on, now)
+
+  await send({ turnId: 'turn-1' }, { read: 76_338, write: 210, after: promptCache({ recacheTokens: 76_548 }) })
+  now.model = HAIKU
+  await send({ turnId: 'turn-2' }, { read: 0, write: 0, after: cachingOffFigures(77_100) })
+
+  expect(await cacheShown($)).toMatchObject({ text: 'cache off', isDim: true, missed: false })
+  expect((await cacheShown($))?.card).toEqual([
+    'Prompt caching is off for Haiku 5.5',
+    'Each message sends the whole conversation uncached',
+  ])
+})
+
+test("a switch to a model whose caching is off drops another turn's kept miss at its first response, and a model that caches ends the state", async ($, on) => {
+  const now = world()
+  const send = setup($, on, now)
+
+  await send({ turnId: 'turn-1' }, { read: 700_000, write: 40_000, after: promptCache({ recacheTokens: 740_000 }) })
+  await send({ turnId: 'turn-2' }, { read: 0, write: 741_000, after: promptCache({ lastMissCauses: ['tools_changed'] }) })
+  expect(await cacheShown($)).toMatchObject({ missed: true })
+
+  now.model = HAIKU
+  await send({ turnId: 'turn-3' }, { read: 0, write: 0, after: cachingOffFigures(741_400) })
+  expect(await cacheShown($)).toMatchObject({ text: 'cache off', missed: false })
+
+  // Back on the model before: its cache still serves, and nothing counts as a miss.
+  now.model = OPUS
+  await send({ turnId: 'turn-4' }, { read: 740_900, write: 883, after: promptCache({ recacheTokens: 741_783 }) })
+  expect(await cacheShown($)).toMatchObject({ text: '60 min', isDim: false, missed: false })
+})
+
+test('with caching off for the session, the pill shows cache off from the first response, and a model that caches ends it', async ($, on) => {
+  const now = world()
+  const send = setup($, on, now)
+
+  await $.session.start(START)
+  expect(await cacheShown($)).toBeNull()
+
+  await send({ turnId: 'turn-1' }, { read: 0, write: 0, after: cachingOffFigures(87_764) })
+  expect(await cacheShown($)).toMatchObject({ text: 'cache off', isDim: true, missed: false })
+  expect((await cacheShown($))?.card[0]).toBe('Prompt caching is off for Opus 5.5')
+  await send({ turnId: 'turn-2' }, { read: 0, write: 0, after: cachingOffFigures(117_389) })
+  expect(await cacheShown($)).toMatchObject({ text: 'cache off', missed: false })
+
+  // The first request that caches anything ends the state, and is not judged a miss.
+  await send({ turnId: 'turn-3' }, { read: 0, write: 77_000, after: promptCache({ recacheTokens: 77_000 }) })
+  expect(await cacheShown($)).toMatchObject({ text: '60 min', missed: false })
+})
+
 // ---- 4.3 Compactions
 
 test('a compaction shows compacted at once, and the next request is not judged', async ($, on) => {
@@ -431,6 +484,19 @@ test('a compaction another mod starts counts too', async ($, on) => {
   await $.session.compact({ trigger: 'plugin', messages: [SUMMARY] })
 
   expect((await cacheShown($))?.text).toBe('compacted')
+})
+
+test('a compaction while caching is off leaves cache off: the next message writes no cache either', async ($, on) => {
+  const now = world()
+  const send = setup($, on, now)
+  compactions(on)
+
+  await send({ turnId: 'turn-1' }, { read: 0, write: 0, after: cachingOffFigures(120_000) })
+  await $.session.compact({ trigger: 'manual', messages: [SUMMARY] })
+  // Claude Code's figures lose recacheTokens with the rewrite.
+  now.promptCache = { isWarm: false, ttl: '1h' }
+
+  expect(await cacheShown($)).toMatchObject({ text: 'cache off', missed: false })
 })
 
 test('a compaction with nothing kept writes nothing, and shows compacted at the next minute once the figures say so', async ($, on) => {
@@ -591,6 +657,20 @@ test('a branch from a turn that missed shows the mark alone before the figures c
   await $.session.start(START)
 
   expect(await cacheShown($)).toMatchObject({ text: null, missed: true })
+})
+
+test('after a restart, a rewind or a branch where the last request cached nothing, the pill shows cache off at once', async ($, on) => {
+  cacheEngine(on, world({ sessionId: 'session-2' }))
+  mock.clock(on)
+  restoredKept(on, restoredCache(cache({ cached: 0, model: HAIKU, sessionId: 'session-1' }), 'session-2'))
+
+  await $.session.start(START)
+
+  expect(await cacheShown($)).toMatchObject({ text: 'cache off', isDim: true, missed: false })
+  expect((await cacheShown($))?.card).toEqual([
+    'Prompt caching is off for Haiku 5.5',
+    'Each message sends the whole conversation uncached',
+  ])
 })
 
 test("a rewind's next request is judged against the cache at that point", async ($, on) => {

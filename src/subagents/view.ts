@@ -5,7 +5,8 @@ import type { AgentInfo } from 'claude-code'
 
 import type { SubagentEnd, SubagentRecord, Subagents } from '../../types'
 import { short } from '../context/format'
-import { activeTime, endedTime, modelName } from './format'
+import { modelName } from '../model-name'
+import { activeTime, endedTime } from './format'
 
 /** A button of the card's page line: its label and the page, from 0, that a press shows. */
 export type PageTurn = { label: 'newer' | 'older'; page: number }

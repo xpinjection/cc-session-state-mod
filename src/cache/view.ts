@@ -6,6 +6,7 @@ import type { SessionPromptCache } from 'claude-code'
 import type { Cache, Warming, WarmingStop } from '../../types'
 import type { BandButton, CardLine } from '../band'
 import { short } from '../context/format'
+import { modelName } from '../model-name'
 import { causeWords } from './causes'
 import { clockTime, minutesLeft, minutesShown } from './format'
 import type { Tone } from './hourglass'
@@ -13,6 +14,7 @@ import { LENGTHS, nextPingAt, type WarmingOn } from './warm'
 
 /** The pill's states, in the order the first that applies wins. */
 export type CacheState =
+  | 'caching-off'
   | 'missed-only'
   | 'compacted'
   | 'expired'
@@ -88,20 +90,32 @@ export function drawnFigures(
 }
 
 /**
- * Whether the pill shows at all: once there are figures to draw from, or
- * before that when a miss is kept. Needs neither the clock nor the model.
+ * Whether the conversation's last main-thread request read nothing from the
+ * cache and wrote nothing to it: it sent no cache marks, so caching was off
+ * for its model. Read from the kept value alone, it holds before Claude
+ * Code's figures come, after a restart or a resume too.
  */
-export function isShown(figures: SessionPromptCache | undefined, kept: Cache | null): boolean {
-  return drawnFigures(figures, kept) !== null || (kept?.miss ?? null) !== null
+function isCachingOff(kept: Cache | null): boolean {
+  return kept !== null && kept.cached === 0
 }
 
 /**
- * The first state that applies, or null when the pill is hidden: with no
- * figures, only a kept miss shows; then compacted, expired, model changed,
- * near expiry, and time left.
+ * Whether the pill shows at all: once there are figures to draw from, or
+ * before that when a miss is kept or caching is off. Needs neither the clock
+ * nor the model.
+ */
+export function isShown(figures: SessionPromptCache | undefined, kept: Cache | null): boolean {
+  return isCachingOff(kept) || drawnFigures(figures, kept) !== null || (kept?.miss ?? null) !== null
+}
+
+/**
+ * The first state that applies, or null when the pill is hidden: caching off
+ * first, whatever the figures; with no figures, only a kept miss shows; then
+ * compacted, expired, model changed, near expiry, and time left.
  */
 export function cacheState(input: CacheInput): CacheState | null {
   const { now, model, kept } = input
+  if (isCachingOff(kept)) return 'caching-off'
   const figures = drawnFigures(input.figures, kept)?.figures
   if (figures?.expiresAt === undefined) return kept?.miss ? 'missed-only' : null
   if (kept?.compacted === true || figures.recacheTokens === undefined) return 'compacted'
@@ -122,7 +136,7 @@ export function cacheView(input: CacheInput, actions: WarmActions = NO_ACTIONS):
   const miss = kept?.miss ?? null
   const warming = input.warming ?? null
   const card = [...parts.card, ...warmingLines(state, drawn, kept, warming, actions)]
-  if (drawn?.isKept === true && state !== 'compacted') {
+  if (drawn?.isKept === true && state !== 'compacted' && state !== 'caching-off') {
     card.push({ text: 'As the last response left it', isDim: true })
   }
   if (miss !== null) {
@@ -224,6 +238,14 @@ function describe(
   model: string,
   kept: Cache | null,
 ): { tone: Tone; text: string | null; card: CardLine[] } {
+  if (state === 'caching-off') {
+    const off = kept === null || kept.model === '' ? 'Prompt caching is off' : `Prompt caching is off for ${modelName(kept.model)}`
+    return {
+      tone: 'dim',
+      text: 'cache off',
+      card: [{ text: off }, { text: 'Each message sends the whole conversation uncached', isDim: true }],
+    }
+  }
   if (state === 'missed-only') {
     return { tone: 'dim', text: null, card: [{ text: 'Cache figures come with the next response' }] }
   }
@@ -240,19 +262,21 @@ function describe(
   const at = clockTime(figures.expiresAt)
   const left = figures.expiresAt - now
   switch (state) {
+    // A 5-minute cache lapses between most turns, so its expiry is dimmed, not an alarm.
     case 'expired':
       return {
-        tone: 'red',
+        tone: figures.ttl === '5m' ? 'dim' : 'red',
         text: `expired · ${tokens} to rewrite`,
         card: [{ text: `Cache expired at ${at}` }, { text: `The next message writes ${tokens} again`, isDim: true }],
       }
     case 'model-changed': {
-      const earlier = kept?.model ?? ''
+      const earlier = modelName(kept?.model ?? '')
+      const current = modelName(model)
       return {
         tone: 'amber',
         text: `model changed · ${tokens} to rewrite`,
         card: [
-          { text: `Model changed: ${earlier} → ${model}` },
+          { text: `Model changed: ${earlier} → ${current}` },
           { text: `The cache stays with ${earlier}: the next message writes ${tokens} again`, isDim: true },
           { text: `Switch back before ${at} and the cache still serves`, isDim: true },
         ],

@@ -128,4 +128,33 @@ None beyond loading the mod. A kept value from before this change whose `cached`
 
 ## Findings
 
-To be filled in by task 1.1.
+From the task 1.1 probe, run on 8 December 2026 on Windows. Each step ran in its own CLI process (Claude Code 2.1.337), not in the desktop app: `claude -p` over stream-json, one message per turn, no tools, started in a scratch folder outside the repo with the step's variable set for that process alone, as adapt-context-to-compaction's probe did. A variable in `~/.claude/settings.json` would have reached every open desktop session, and restarting the app would have ended the probing session. The mod loaded through `CLAUDE_CODE_PLUGIN_DIRS`. No desktop session took a turn while the probe was in, so the desktop app is left to the walk-through (task 4.2).
+
+Caching off:
+
+- (a) `DISABLE_PROMPT_CACHING=1`, two turns on Haiku 5.5. Each request read 0 and wrote 0, and its split by lifetime was 0 and 0. It sent 87,764, then 117,389 input tokens uncached. Before the first response there were no figures. After each, Claude Code's figures were `{ isWarm: false, ttl: '1h', recacheTokens: <the tokens sent> }`, with no `expiresAt` and no `lastMissCauses`.
+- (b) `DISABLE_PROMPT_CACHING_HAIKU=1`. Two turns on Opus 5.5 wrote 117,475 (1-hour), then read 113,782 and wrote 4,130. After `/model claude-haiku-5-5` the Haiku request read 0 and wrote 0, and `turn.step`'s `usage` had no split by lifetime. The figures before it described Opus's warm cache. After it they were `{ isWarm: false, ttl: '1h', recacheTokens: 118157 }`: the Opus cache's expiry was dropped, not kept. After `/model claude-opus-5-5` the next request read 117,488 and wrote 883. The Opus cache still served, and the figures had an expiry again.
+- So a request with caching off reads and writes 0, as the design assumed, and a kept `cached` of 0 tells it. With no expiry in the figures, the pill as it stands hides through (a), and after (b)'s switch shows the `missed` mark alone, its card saying `It wrote 0 again`. This settles the risk that the figures might keep the earlier model's warm cache: they do not. The `caching-off` state comes first either way.
+
+5-minute cache:
+
+- (c) `FORCE_PROMPT_CACHING_5M=1`, Haiku 5.5. `ttl` read `5m` from the first response on. Every write was a 5-minute one (`ephemeral_5m_input_tokens` the whole write, `ephemeral_1h_input_tokens` 0), and the expiry was the response's time plus 5 minutes.
+- After 5½ minutes idle, the figures before the next request read `isWarm: false` with the past expiry. That request read 0 and wrote 118,719, and the figures after it carried no `lastMissCauses`, so the pill's miss line reads `unknown cause` there. No `session.measure` was raised at the expiry.
+
+Models:
+
+- `$.session.model()`, `turn.step`'s `e.model` and the usage's `model` all gave the ids passed to `--model` and `/model`: `claude-opus-5-5` and `claude-haiku-5-5`.
+
+Other:
+
+- Each run's first request, in a folder with no earlier session, read 0 and wrote the whole context.
+- `CLAUDE_CODE_PLUGIN_DIR_WATCH=1` reaches a CLI process through the person's settings. A source edit during (c)'s idle minutes reloaded the mod in it, and the probe's log for (c) came in two files.
+
+None of this contradicts a decision above. The design is unchanged.
+
+From the task 4.2 walk-through in the desktop app (Claude Code 2.1.335), 8 December 2026. Each variable was set in `~/.claude/settings.json`, then the app was restarted. The person reported every step matching the spec:
+
+- `DISABLE_PROMPT_CACHING=1`: no pill before the first reply, `cache off` and its card after it, and `cache off` at once after a restart.
+- `DISABLE_PROMPT_CACHING_HAIKU=1`: the model warning on a switch to Haiku, `cache off` with no `missed` mark after a message there, and the time left again after switching back to Opus and sending.
+- `FORCE_PROMPT_CACHING_5M=1`: the amber last minute, then a dimmed `expired`, readable in light and dark themes.
+- With no variable: the switch card named `Opus 5.5 → Sonnet 5.5`, from a session on the default `opus[1m]`.

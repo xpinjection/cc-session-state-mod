@@ -7,6 +7,7 @@ import {
   cache,
   cacheEngine,
   cacheShown,
+  cachingOffFigures,
   elementsOf,
   fiveHour,
   pillKeys,
@@ -141,4 +142,31 @@ test("the pill's card is hidden until the pointer is over it, and its icon names
   expect(cards[0]?.props).toMatchObject({ display: 'none', position: 'absolute', bottom: 1 })
   expect(cards[0]?.hover).toEqual({ display: 'flex' })
   expect(String(icon?.props?.alt)).toMatch(/^Cache warm until \d\d:\d\d · 1-hour lifetime$/)
+})
+
+test('cache off draws with the dim hourglass and tint and dim text, its card hidden until the pointer is over it', async ($, on) => {
+  figures(on, { promptCache: cachingOffFigures(87_764) }, cache({ cached: 0 }))
+
+  const shown = await cacheShown($)
+  expect(shown).toMatchObject({ text: 'cache off', color: undefined, isDim: true, missed: false, fill: LOOKS.dim.tint.fill })
+  expect(shown?.icon).toContain(LOOKS.dim.color)
+  expect(shown?.card).toEqual(['Prompt caching is off for Opus 5.5', 'Each message sends the whole conversation uncached'])
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const [pill] = elementsOf(await ui.drawn(), el => el.props?.key === 'cache')
+  await ui.unmount()
+  const cards = elementsOf(pill, el => el.props?.position === 'absolute')
+  const [icon] = elementsOf(pill, el => el.type === 'Svg')
+  expect(cards).toHaveLength(1)
+  expect(cards[0]?.props).toMatchObject({ display: 'none', position: 'absolute', bottom: 1 })
+  expect(cards[0]?.hover).toEqual({ display: 'flex' })
+  expect(icon?.props?.alt).toBe('Prompt caching is off for Opus 5.5')
+})
+
+test('an expired 5-minute cache draws dim, not red', async ($, on) => {
+  figures(on, { promptCache: promptCache({ expiresAt: -60_000, isWarm: false, ttl: '5m', recacheTokens: 52_000 }) })
+
+  const shown = await cacheShown($)
+  expect(shown).toMatchObject({ text: 'expired · 52k to rewrite', color: undefined, isDim: true, fill: LOOKS.dim.tint.fill })
+  expect(shown?.icon).toContain(LOOKS.dim.color)
 })

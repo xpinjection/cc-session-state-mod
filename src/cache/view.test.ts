@@ -28,7 +28,7 @@ function view(left: number, fields: Partial<SessionPromptCache> = {}, kept: Cach
 test('hidden while Claude Code reports nothing cached and no miss is kept', () => {
   expect(cacheView({ figures: undefined, now: 0, model: OPUS, kept: null })).toBeNull()
   expect(cacheView({ figures: undefined, now: 0, model: OPUS, kept: cache() })).toBeNull()
-  // Caching off, or nothing cached yet: no expiry to show.
+  // Nothing cached yet, with nothing kept that says caching is off: no expiry to show.
   const noExpiry = promptCache({ expiresAt: undefined, isWarm: false })
   expect(cacheView({ figures: noExpiry, now: 0, model: OPUS, kept: null })).toBeNull()
   expect(cacheView({ figures: noExpiry, now: 0, model: OPUS, kept: cache({ compacted: true }) })).toBeNull()
@@ -60,6 +60,15 @@ test('once expired the pill shows in red the tokens to rewrite', () => {
   expect(view(0, { isWarm: true })).toMatchObject({ state: 'expired' })
 })
 
+test('a 5-minute cache that expired shows the same text dimmed, not in red', () => {
+  expect(view(-2 * MIN, { isWarm: false, ttl: '5m', recacheTokens: 52_000 })).toMatchObject({
+    state: 'expired',
+    tone: 'dim',
+    text: 'expired · 52k to rewrite',
+  })
+  expect(view(0, { ttl: '5m' })?.tone).toBe('dim')
+})
+
 test('after a compaction the pill shows compacted, dimmed, until the next response', () => {
   const compacted = { state: 'compacted', tone: 'dim', text: 'compacted' }
   expect(view(12 * MIN, {}, cache({ compacted: true }))).toMatchObject(compacted)
@@ -84,11 +93,58 @@ test('a model switch while warm warns in amber with the tokens to rewrite', () =
   expect(view(30 * MIN, {}, cache({ model: '' }), SONNET)?.state).toBe('warm')
 })
 
-test('one state at a time: compacted, expired, model changed, near expiry, time left', () => {
+test('one state at a time: caching off, compacted, expired, model changed, near expiry, time left', () => {
   expect(view(-MIN, {}, cache({ model: OPUS }), SONNET)?.text).toBe('expired · 741k to rewrite')
   expect(view(4 * MIN, {}, cache({ model: OPUS }), SONNET)?.text).toBe('model changed · 741k to rewrite')
   expect(view(-MIN, {}, cache({ model: OPUS, compacted: true }), SONNET)?.text).toBe('compacted')
   expect(view(-MIN, { recacheTokens: undefined })?.text).toBe('compacted')
+  // A compaction while caching is off: the next message writes no cache either.
+  expect(view(12 * MIN, {}, cache({ cached: 0, compacted: true }))?.text).toBe('cache off')
+  expect(view(12 * MIN, { recacheTokens: undefined }, cache({ cached: 0 }))?.text).toBe('cache off')
+  expect(view(-MIN, {}, cache({ cached: 0, model: OPUS }), SONNET)?.text).toBe('cache off')
+})
+
+const HAIKU = 'claude-haiku-5-5'
+
+/** The view while the last main-thread request read and wrote nothing, on `model`. */
+function cachingOff(figures: SessionPromptCache | undefined, model = OPUS, fields: Partial<Cache> = {}) {
+  return cacheView({ figures, now: AT_1452, model, kept: cache({ cached: 0, model, ...fields }) })
+}
+
+test('caching off: the last request cached nothing, so the pill shows cache off, dimmed, with no time and no mark', () => {
+  const off = { state: 'caching-off', tone: 'dim', text: 'cache off', isMissed: false, isWarming: false }
+  // After the response, Claude Code's figures carry no expiry.
+  expect(cachingOff(promptCache({ isWarm: false, expiresAt: undefined, recacheTokens: 87_764 }))).toMatchObject(off)
+  // After a restart or a resume, before any response: from the kept value alone.
+  expect(cachingOff(undefined)).toMatchObject(off)
+  // Figures that still describe an earlier model's warm cache do not matter.
+  expect(cachingOff(promptCache({ expiresAt: AT_1452 + 30 * MIN }), HAIKU)).toMatchObject(off)
+})
+
+test('caching off: the card names the model and says each message goes uncached, with no keep-warm button', () => {
+  const lines = ['Prompt caching is off for Haiku 5.5', '  Each message sends the whole conversation uncached']
+  expect(cardOf(cachingOff(undefined, HAIKU))).toEqual(lines)
+  // Not even with a 1-hour cache reported warm and a reply in.
+  const warm = cachingOff(promptCache({ expiresAt: AT_1452 + 30 * MIN }), HAIKU, { replied: true, expiresAt: AT_1452 + 30 * MIN, ttl: '1h' })
+  expect(cardOf(warm)).toEqual(lines)
+  expect(warm?.card.every(line => line.buttons === undefined)).toBe(true)
+  // A provider's id reads as the model too; with no model kept, none is named.
+  expect(cardOf(cachingOff(undefined, 'us.anthropic.claude-haiku-4-5-20251001-v1:0'))?.[0]).toBe('Prompt caching is off for Haiku 4.5')
+  expect(cardOf(cacheView({ figures: undefined, now: 0, model: OPUS, kept: cache({ cached: 0, model: '' }) }))?.[0]).toBe(
+    'Prompt caching is off',
+  )
+})
+
+test('caching off: back on a model that caches, the pill shows the time left of the cache it wrote', () => {
+  expect(view(59 * MIN + 59 * SEC, { recacheTokens: 77_000 }, cache({ cached: 77_000 }))).toMatchObject({
+    state: 'warm',
+    text: '59 min',
+  })
+})
+
+test('caching off: nothing counts down, so no redraw is due', () => {
+  expect(nextChange({ figures: undefined, now: 0, model: OPUS, kept: cache({ cached: 0 }) })).toBeNull()
+  expect(nextChange({ figures: promptCache({ expiresAt: AT_1452 }), now: AT_1452 - 30 * MIN, model: OPUS, kept: cache({ cached: 0 }) })).toBeNull()
 })
 
 test('a turn that missed adds the missed mark beside any state', () => {
@@ -153,6 +209,11 @@ test('near expiry, expired and compacted cards', () => {
     'Cache expired at 14:52',
     '  The next message writes 741k again',
   ])
+  // A 5-minute cache's expired card is the same.
+  expect(cardOf(view(-3 * MIN, { isWarm: false, ttl: '5m', recacheTokens: 52_000 }))).toEqual([
+    'Cache expired at 14:52',
+    '  The next message writes 52k again',
+  ])
   expect(cardOf(view(12 * MIN, { recacheTokens: undefined }))).toEqual([
     'Compacted',
     '  The next message writes a new, smaller cache',
@@ -161,9 +222,18 @@ test('near expiry, expired and compacted cards', () => {
 
 test('after a model switch the card names both models and until when switching back serves', () => {
   expect(cardOf(view(30 * MIN, {}, cache({ model: OPUS }), SONNET))).toEqual([
-    'Model changed: claude-opus-5-5 → claude-sonnet-5-5',
-    '  The cache stays with claude-opus-5-5: the next message writes 741k again',
+    'Model changed: Opus 5.5 → Sonnet 5.5',
+    '  The cache stays with Opus 5.5: the next message writes 741k again',
     '  Switch back before 14:52 and the cache still serves',
+  ])
+})
+
+test("after a switch between a provider's model ids the card names the models", () => {
+  const sonnet = 'us.anthropic.claude-sonnet-4-5-20250929-v1:0'
+  const haiku = 'us.anthropic.claude-haiku-4-5-20251001-v1:0'
+  expect(cardOf(view(30 * MIN, {}, cache({ model: sonnet }), haiku))?.slice(0, 2)).toEqual([
+    'Model changed: Sonnet 4.5 → Haiku 4.5',
+    '  The cache stays with Sonnet 4.5: the next message writes 741k again',
   ])
 })
 

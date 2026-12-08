@@ -46,11 +46,15 @@ const REPLIES: readonly StopReason[] = ['end_turn', 'stop_sequence', 'max_tokens
  * all of it, or nearly (a switch back to a model's earlier cache); a model
  * switch in a short conversation still reads the system prompt and tools that
  * every session keeps cached, about two thirds. Never the first request of a
- * conversation (nothing kept) or the first after a rewrite.
+ * conversation (nothing kept), the first after a rewrite, or one that read
+ * and wrote nothing: it sent no cache marks, as when caching is off for its
+ * model, so it never asked for the cache.
  */
 export function isMiss(kept: Cache | null, request: Pick<Request, 'usage' | 'isRewritten'>): boolean {
   if (kept === null || kept.compacted || request.isRewritten) return false
-  return request.usage.cache_read_input_tokens < kept.cached * MISS_BELOW
+  const { cache_read_input_tokens: read, cache_creation_input_tokens: written } = request.usage
+  if (read === 0 && written === 0) return false
+  return read < kept.cached * MISS_BELOW
 }
 
 /**

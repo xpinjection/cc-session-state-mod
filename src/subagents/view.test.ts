@@ -331,6 +331,25 @@ test('a model id of another form is shown as given', () => {
   expect(texts(subagentsView(value, [], NOW))?.[1]).toBe('Explore · gpt-5 · ✓ 5 s')
 })
 
+test("an agent on a cloud provider's model id names the model", () => {
+  const bedrock = 'us.anthropic.claude-haiku-4-5-20251001-v1:0'
+  const ended = subagents({ agents: [subagent({ model: bedrock, end: 'completed', tookMs: 5 * SEC })] })
+  expect(texts(subagentsView(ended, [], NOW))?.[1]).toBe('Explore · Haiku 4.5 · ✓ 5 s')
+
+  // The model Claude Code lists for an active agent reads the same way.
+  const listed = listedAgent({ model: bedrock, startTime: NOW - 5 * SEC })
+  expect(texts(subagentsView(subagents({ agents: [subagent()] }), [listed], NOW))?.[1]).toMatch(/^Explore · Haiku 4\.5 · ● 5 s/)
+})
+
+test('a model id holding no Claude model is shown as given, shortened past 32 characters', () => {
+  const deployment = subagents({ agents: [subagent({ model: 'my-deployment', end: 'completed', tookMs: 5 * SEC })] })
+  expect(texts(subagentsView(deployment, [], NOW))?.[1]).toBe('Explore · my-deployment · ✓ 5 s')
+
+  const profile = 'arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/a1b2c3d4e5f6'
+  const long = subagents({ agents: [subagent({ model: profile, end: 'completed', tookMs: 5 * SEC })] })
+  expect(texts(subagentsView(long, [], NOW))?.[1]).toBe('Explore · arn:aws:bedrock…ile/a1b2c3d4e5f6 · ✓ 5 s')
+})
+
 test('an active agent started 45 seconds ago has run 45 s', () => {
   const view = subagentsView(subagents({ agents: [subagent()] }), [listedAgent({ startTime: NOW - 45 * SEC })], NOW)
   expect(texts(view)?.[1]).toBe('Explore · Haiku 5.5 · ● 45 s')

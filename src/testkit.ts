@@ -281,6 +281,15 @@ export function promptCache(fields: Partial<SessionPromptCache> = {}): SessionPr
   return { isWarm: true, expiresAt: 3_600_000, ttl: '1h', recacheTokens: 741_000, ...fields }
 }
 
+/**
+ * Claude Code's figures after a main-thread request on a model whose prompt
+ * caching is off: no expiry, whatever was warm before, and the tokens that
+ * request sent (adapt-cache-pill-to-settings).
+ */
+export function cachingOffFigures(recacheTokens = 118_157): SessionPromptCache {
+  return { isWarm: false, ttl: '1h', recacheTokens }
+}
+
 /** The session as the engine reports it to the cache block, changed by the test between events. */
 export type CacheWorld = {
   /** `$.session.usage().promptCache`; absent before Claude Code reports one. */

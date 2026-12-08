@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { activeTime, duration, endedTime, modelName } from './format'
+import { activeTime, duration, endedTime } from './format'
 
 const SEC = 1_000
 const MIN = 60 * SEC
@@ -35,19 +35,4 @@ test('a sign before the time tells how the agent stands: ● active, ✓ complet
   expect(endedTime('failed', 45 * SEC)).toBe('✗ 45 s')
   expect(endedTime('stopped', 2 * MIN + 30 * SEC)).toBe('■ 2 min')
   expect(endedTime('completed', HOUR + 5 * MIN + 50 * SEC)).toBe('✓ 1h 5m')
-})
-
-test('a model id of the form claude-<family>-<version> reads as a name', () => {
-  expect(modelName('claude-haiku-5-5')).toBe('Haiku 5.5')
-  expect(modelName('claude-opus-5-5[1m]')).toBe('Opus 5.5')
-  expect(modelName('claude-sonnet-5-5')).toBe('Sonnet 5.5')
-  expect(modelName('claude-fable-5-2')).toBe('Fable 5.2')
-  expect(modelName('claude-haiku-4-5-20251001')).toBe('Haiku 4.5')
-})
-
-test('a model id of any other form is shown as given', () => {
-  expect(modelName('gpt-5')).toBe('gpt-5')
-  expect(modelName('claude-opus')).toBe('claude-opus')
-  expect(modelName('haiku')).toBe('haiku')
-  expect(modelName('')).toBe('')
 })

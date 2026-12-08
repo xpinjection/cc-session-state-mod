@@ -2,7 +2,7 @@
 
 ## 1. Probe of caching off and 5-minute caches in the app
 
-- [ ] 1.1 Load the `plugin-authoring` skill, then add a temporary probe, registered first in `src/index.ts` and logging one JSONL file per process to the session's scratchpad as CLAUDE.md describes. With the session id, it logs:
+- [x] 1.1 Load the `plugin-authoring` skill, then add a temporary probe, registered first in `src/index.ts` and logging one JSONL file per process to the session's scratchpad as CLAUDE.md describes. With the session id, it logs:
   - every main-thread `turn.step`: the model, the response's `usage` with its cache counts and their split by lifetime, and `promptCache` before and after `next`;
   - every `session.measure`'s `promptCache`;
   - `$.session.model()` at each `turn.complete`.
@@ -19,36 +19,36 @@
   - the model ids `$.session.model()` gave.
 
   Also verify `git diff src/index.ts` shows no probe. If a request with caching off read or wrote anything, stop and revisit the spec with the person before going on
-- [ ] 1.2 Add to CLAUDE.md's "Desktop app behaviour" the findings that hold for any block, each naming `adapt-cache-pill-to-settings`. With `openspec-update-change`, adjust the design only where a finding contradicts it. Verify `openspec validate adapt-cache-pill-to-settings --strict` passes
+- [x] 1.2 Add to CLAUDE.md's "Desktop app behaviour" the findings that hold for any block, each naming `adapt-cache-pill-to-settings`. With `openspec-update-change`, adjust the design only where a finding contradicts it. Verify `openspec validate adapt-cache-pill-to-settings --strict` passes
 
 ## 2. Model names
 
-- [ ] 2.1 Move `modelName` from `src/subagents/format.ts` into the new `src/model-name.ts`, extended as the design describes, and import it from there in `src/subagents/view.ts`. Move its tests to `src/model-name.test.ts`. Verify:
+- [x] 2.1 Move `modelName` from `src/subagents/format.ts` into the new `src/model-name.ts`, extended as the design describes, and import it from there in `src/subagents/view.ts`. Move its tests to `src/model-name.test.ts`. Verify:
   - those tests cover every session-band "Model names" scenario (`Haiku 5.5`; `Opus 5.5` from `[1m]`; the Bedrock inference profile and model ARN; the Vertex id; `Opus 4` from a dated id with no minor version; `Haiku 3.5` from the older form; `my-deployment` as given; the long ARN as `arn:aws:bedrock…ile/a1b2c3d4e5f6`);
   - `src/subagents/view.test.ts` covers the subagents-block "Model on a cloud provider" and "Model not readable" scenarios;
   - every other subagents test passes unchanged
 
 ## 3. The cache pill
 
-- [ ] 3.1 Make `isMiss` in `src/cache/block.ts` return false for a request that read and wrote nothing. Verify:
+- [x] 3.1 Make `isMiss` in `src/cache/block.ts` return false for a request that read and wrote nothing. Verify:
   - a test covers the spec's "Request with caching off" scenario;
   - a switch to a model with caching off keeps no miss and drops another turn's kept miss at its first response;
   - every existing miss test passes unchanged, and "the first request of a conversation, and the first after a rewrite, are not misses" (`src/cache/block.test.ts`) still covers "First request after cleared tool results"
-- [ ] 3.2 Add the `caching-off` state to `src/cache/view.ts`, first in `cacheState`, shown by `isShown`, with its dim tone, text and card as the design gives them. Verify view tests cover:
+- [x] 3.2 Add the `caching-off` state to `src/cache/view.ts`, first in `cacheState`, shown by `isShown`, with its dim tone, text and card as the design gives them. Verify view tests cover:
   - the spec's "Caching off" scenarios (caching off for the session; a switch to a model with caching off, with no `missed` mark; back to a model that caches; a restart showing it at once from the kept value);
   - "Hidden until there is a cache" ("Caching turned off");
   - "One state at a time" ("Compaction while caching is off");
   - no keep-warm button in the state;
   - "after a compaction the pill shows compacted, dimmed, until the next response" (`src/cache/view.test.ts`) still covers "Compacted" ("Cleared tool results")
-- [ ] 3.3 Give an expired 5-minute cache the dim tone, and name the models in the model-switch card through `modelName`. Verify:
+- [x] 3.3 Give an expired 5-minute cache the dim tone, and name the models in the model-switch card through `modelName`. Verify:
   - view tests cover the spec's "Expired" scenarios (a 1-hour cache red, a 5-minute one dimmed with the same text and card);
   - they cover the "Hover card after a model switch" scenarios (`Opus 5.5 → Sonnet 5.5`; `Sonnet 4.5 → Haiku 4.5` from Bedrock ids);
   - the near-expiry warning is still amber for both lifetimes
-- [ ] 3.4 Extend the cache pill's desktop tests. Verify:
+- [x] 3.4 Extend the cache pill's desktop tests. Verify:
   - `cache off` draws with the dim hourglass and tint, dim text, and its card hidden until hovered;
   - an expired 5-minute cache draws dim;
   - every earlier cache, band and observe-only test passes, changed only where a model id it checks in the switch card now reads as a name
-- [ ] 3.5 Update `README.md`:
+- [x] 3.5 Update `README.md`:
   - the cache pill section names `cache off` and when it shows, the dim expiry of a 5-minute cache, and model names in the switch card;
   - the subagents section says provider model ids read as names.
 
@@ -56,8 +56,8 @@
 
 ## 4. Check in the app
 
-- [ ] 4.1 Run `claude plugin validate .`, `claude plugin test .` and `npx -p typescript tsc -p .`, and verify all three pass, with only the two expected warnings from `validate`
-- [ ] 4.2 In the desktop app, walk through, setting each variable in the `env` block of `~/.claude/settings.json` and restarting the app:
+- [x] 4.1 Run `claude plugin validate .`, `claude plugin test .` and `npx -p typescript tsc -p .`, and verify all three pass, with only the two expected warnings from `validate`
+- [x] 4.2 In the desktop app, walk through, setting each variable in the `env` block of `~/.claude/settings.json` and restarting the app:
   - `DISABLE_PROMPT_CACHING=1`: no pill before the first reply, `cache off` and its card after it, and `cache off` again after a restart;
   - `DISABLE_PROMPT_CACHING_HAIKU=1`: the model warning on a switch to Haiku, `cache off` with no `missed` mark after a message there, the time left again after switching back and sending;
   - `FORCE_PROMPT_CACHING_5M=1`: the amber last minute, then a dim `expired`;

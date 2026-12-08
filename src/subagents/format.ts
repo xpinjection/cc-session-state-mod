@@ -1,4 +1,5 @@
-// How the subagents card spells an agent's time and model.
+// How the subagents card spells an agent's time. Its model is named by
+// ../model-name.ts, the band's one rule.
 
 /** How an ended agent's run ended. */
 export type End = 'completed' | 'failed' | 'stopped'
@@ -36,15 +37,4 @@ export function activeTime(ms: number): string {
 /** An ended agent's time, its sign telling how it ended: `✓ 2 min`, `✗ 45 s`, `■ 1h 5m`. */
 export function endedTime(end: End, ms: number): string {
   return `${ENDED_SIGN[end]} ${duration(ms)}`
-}
-
-/** `claude-<family>-<major>-<minor>`, a date or a bracketed suffix (`[1m]`) allowed after it. */
-const MODEL = /^claude-([a-z]+)-(\d+)-(\d+)(?:-\d{8})?(?:\[[^\]]*\])?$/
-
-/** A model id as a name: `claude-haiku-5-5` is `Haiku 5.5`; an id of any other form as given. */
-export function modelName(id: string): string {
-  const match = MODEL.exec(id)
-  if (match === null) return id
-  const [, family = '', major, minor] = match
-  return `${family.charAt(0).toUpperCase()}${family.slice(1)} ${major}.${minor}`
 }
