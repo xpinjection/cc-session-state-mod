@@ -31,6 +31,8 @@ import {
   restoredKept,
   resultOf,
   sevenDay,
+  skillAnswerRow,
+  skillCallRow,
   slash,
   spawnOf,
   store,
@@ -664,6 +666,144 @@ test('the transcript the subagents block reads goes nowhere: not to the store, t
   await clock.advance(1_000)
   await $.turn.complete({ ...TURN, turnId: 'turn-a2', agentId: 'a2' })
   await clock.advance(0)
+  await ui.drawn()
+  await ui.unmount()
+
+  expect(transcript.reads.length).toBeGreaterThan(1)
+  expect(outside).toEqual([])
+  expect(held.writes).toEqual([])
+  expect(kept.length).toBeGreaterThan(0)
+  expect(kept.every(lasts => lasts === undefined)).toBe(true)
+  expect(rows.appended()).toEqual([])
+})
+
+// ---- The skills block
+
+test("prompt.submit passes on unchanged: the person's message, a command, one over a turn, a notice, a dropped one", async ($, on) => {
+  figures(on)
+  const clock = mock.clock(on)
+  on('ui.invalidate', () => ({ value: undefined }))
+  const held = agents(on, [skillCallRow('toolu_a', 'a'), skillAnswerRow('toolu_a', 'a')])
+  const heard: unknown[] = []
+  on('prompt.submit', (_, e) => {
+    heard.push(e)
+    return e.text === 'drop me' ? { drop: 'engine says no' } : { text: `engine: ${e.text}`, origin: e.origin }
+  })
+
+  const inputs = [
+    { text: 'hello', origin: { kind: 'composer' as const }, wait: false },
+    { text: '/openspec-explore a pill', origin: { kind: 'composer' as const }, wait: false, command: { name: 'openspec-explore', args: 'a pill' } },
+    { text: 'during the turn', origin: { kind: 'composer' as const }, wait: false, turnId: 'turn-1' },
+    { text: '<task-notification></task-notification>', origin: { kind: 'task-notification' as const }, wait: false },
+    { text: 'from my phone', origin: { kind: 'bridge' as const }, wait: false },
+    { text: 'drop me', origin: { kind: 'composer' as const }, wait: false },
+  ]
+  const results = []
+  for (const input of inputs) results.push(await $.prompt.submit(input))
+  await clock.advance(1_000)
+  held.isReadRefused = true
+  results.push(await $.prompt.submit(inputs[0]!))
+  await clock.advance(1_000)
+
+  expect(results).toEqual([
+    ...inputs.slice(0, 5).map(input => ({ text: `engine: ${input.text}`, origin: input.origin })),
+    { drop: 'engine says no' },
+    { text: 'engine: hello', origin: { kind: 'composer' } },
+  ])
+  expect(heard).toEqual([...inputs, inputs[0]])
+})
+
+test("skill.prompt passes a skill's text on unchanged and resolves to what the engine resolved", async ($, on) => {
+  figures(on)
+  const clock = mock.clock(on)
+  on('ui.invalidate', () => ({ value: undefined }))
+  const held = agents(on)
+  const heard: unknown[] = []
+  on('skill.prompt', (_, e) => {
+    heard.push(e.text)
+    return { text: `engine read ${e.text.length} characters` }
+  })
+
+  const text = 'Base directory for this skill: /skills/probe-user\n\nReply with one line.'
+  expect(await $.skill.prompt({ skill: 'probe-user', text, frontmatter: {}, source: 'userSettings', path: '/skills/probe-user/SKILL.md' })).toEqual({
+    text: `engine read ${text.length} characters`,
+  })
+  held.isReadRefused = true
+  expect(await $.skill.prompt({ skill: 'hookify:help', text, frontmatter: {}, source: 'plugin', pluginName: 'hookify' })).toEqual({
+    text: `engine read ${text.length} characters`,
+  })
+  await clock.advance(1_000)
+  expect(heard).toEqual([text, text])
+})
+
+test("a Skill tool.call passes on unchanged: the main conversation's or an agent's, loaded, forked, failed or refused", async ($, on) => {
+  figures(on)
+  const clock = mock.clock(on)
+  on('ui.invalidate', () => ({ value: undefined }))
+  const held = agents(on)
+  const heard: unknown[] = []
+  on('tool.call', { tool: 'Skill' }, (_, e) => {
+    heard.push(e.tool_use_id)
+    if (e.skill === 'refused') return { deny: 'engine says no' }
+    if (e.skill === 'broken') return { result: { success: false, commandName: e.skill }, text: 'engine: no such skill', isError: true }
+    if (e.skill === 'forked') {
+      return { result: { success: true, commandName: e.skill, status: 'forked' as const, agentId: 'af1', result: 'done' }, text: 'engine: forked' }
+    }
+    return { result: { success: true, commandName: e.skill }, text: `engine: ${e.skill}` }
+  })
+
+  expect(await $.tool.call({ tool: 'Skill', tool_use_id: 'toolu_1', skill: 'plugin-authoring' })).toEqual({
+    result: { success: true, commandName: 'plugin-authoring' },
+    text: 'engine: plugin-authoring',
+  })
+  expect(await $.tool.call({ tool: 'Skill', tool_use_id: 'toolu_2', skill: 'probe-user', agentId: 'a1' })).toEqual({
+    result: { success: true, commandName: 'probe-user' },
+    text: 'engine: probe-user',
+  })
+  expect(await $.tool.call({ tool: 'Skill', tool_use_id: 'toolu_3', skill: 'forked' })).toMatchObject({ text: 'engine: forked' })
+  expect(await $.tool.call({ tool: 'Skill', tool_use_id: 'toolu_4', skill: 'broken' })).toMatchObject({ isError: true })
+  expect(await $.tool.call({ tool: 'Skill', tool_use_id: 'toolu_5', skill: 'refused' })).toEqual({ deny: 'engine says no' })
+  held.isReadRefused = true
+  expect(await $.tool.call({ tool: 'Skill', tool_use_id: 'toolu_6', skill: 'again' })).toEqual({
+    result: { success: true, commandName: 'again' },
+    text: 'engine: again',
+  })
+  await clock.advance(1_000)
+  expect(heard).toEqual(['toolu_1', 'toolu_2', 'toolu_3', 'toolu_4', 'toolu_5', 'toolu_6'])
+})
+
+test('the transcript the skills block reads goes nowhere: not to the store, the conversation or the network', async ($, on) => {
+  figures(on)
+  on('session.model', () => ({ value: 'claude-opus-5-5' }))
+  const clock = mock.clock(on)
+  on('ui.invalidate', () => ({ value: undefined }))
+  const outside: string[] = []
+  for (const event of ['http.fetch', 'fs.read', 'fs.write', 'process.run'] as const) {
+    on(event, () => {
+      outside.push(event)
+      return { deny: 'not in this test' }
+    })
+  }
+  const held = store(on)
+  const rows = mock.session(on)
+  const transcript = agents(on, [skillCallRow('toolu_a', 'a'), skillAnswerRow('toolu_a', 'a')])
+  const kept: unknown[] = []
+  on('state.set', { plugin: 'session-state', key: 'skills' }, (_, e, next) => {
+    kept.push(e.lasts)
+    return next(e)
+  })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('tool.call', { tool: 'Skill' }, (_, e) => ({ result: { success: true, commandName: e.skill }, text: `Launching skill: ${e.skill}` }))
+  on('skill.prompt', (_, e) => ({ text: e.text }))
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.drawn()
+  await clock.advance(0)
+  await $.prompt.submit({ text: 'Build it.', origin: { kind: 'composer' }, wait: false })
+  transcript.add(skillCallRow('toolu_b', 'b'), skillAnswerRow('toolu_b', 'b'))
+  await $.tool.call({ tool: 'Skill', tool_use_id: 'toolu_b', skill: 'b' })
+  await $.skill.prompt({ skill: 'b', text: 'Do b.', frontmatter: {}, source: 'projectSettings' })
+  await clock.advance(1_000)
   await ui.drawn()
   await ui.unmount()
 

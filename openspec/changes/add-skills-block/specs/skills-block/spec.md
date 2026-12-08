@@ -174,34 +174,38 @@ The card SHALL keep showing the page last turned to while the pointer leaves and
 - **THEN** the card shows its first page
 
 ### Requirement: Skill line
-Each skill's line in the card SHALL give its name, where it comes from, who loaded it last (`by you`, `by Claude`), how many times it loaded when more than once (`×2`), and `● active` while it is active, in that order, each left out while not known. A dim line under it SHALL give the first line of the arguments its latest load was given, cut to 80 characters, when there were any.
+Each skill's line in the card SHALL give its name as it was loaded, a plugin's prefix included, where it comes from, how many times it loaded when more than once (`×2`), and `● active` while it is active, in that order, each left out while not known. The line SHALL NOT tell who loaded the skill, and nothing SHALL show under it.
 
 #### Scenario: Typed project skill
 - **WHEN** the person typed `/openspec-explore I want to add a pill` in the running turn, and the skill is in the project's skills folder
-- **THEN** its line reads `openspec-explore · project · by you · ● active`, with `I want to add a pill` dim under it
+- **THEN** its line reads `openspec-explore · project · ● active`, with nothing under it
 
 #### Scenario: Plugin skill loaded twice
-- **WHEN** Claude invoked the `commit-commands` plugin's `commit` skill twice, with no arguments, in earlier turns
-- **THEN** its line reads `commit · commit-commands · by Claude · ×2`, with no line under it
+- **WHEN** Claude invoked the `commit-commands` plugin's `commit` skill twice in earlier turns
+- **THEN** its line reads `commit-commands:commit · ×2`
 
-#### Scenario: Long arguments
-- **WHEN** a skill's latest load was given arguments of three lines, the first 120 characters long
-- **THEN** the dim line under it shows the first line's first 80 characters, ending with `…`
+#### Scenario: Skills named in one message
+- **WHEN** the person sends `/plugin-dev:hook-development /claude-api`, and Claude invokes `claude-api` after the first skill loads
+- **THEN** the lines read `plugin-dev:hook-development · ● active` and `claude-api · ● active`, neither telling who loaded it
 
 #### Scenario: Origin not known
 - **WHEN** Claude Code restarted after the person typed `/review`, a skill from their own skills folder
-- **THEN** its line reads `review · by you`
+- **THEN** its line reads `review`
 
 ### Requirement: Where a skill comes from
-Where a skill comes from SHALL read `project` for a skill in the project's skills or commands folder, `user` for one in the person's own, `managed` for one an organization's settings provide, the plugin's name for a plugin's, `built-in` for one that ships with Claude Code, `MCP` for an MCP server's and `claude.ai` for one synced from the account; any other source as Claude Code names it. A plugin's skill SHALL be named without its plugin's prefix.
+Where a skill comes from SHALL read `project` for a skill in the project's skills or commands folder, `user` for one in the person's own, `managed` for one an organization's settings provide, `MCP` for an MCP server's and `claude.ai` for one synced from the account; any other source as Claude Code names it. A plugin's skill and a skill that ships with Claude Code SHALL show no word for where they come from: a plugin's name carries its plugin's prefix.
 
 #### Scenario: Plugin skill named with its prefix
 - **WHEN** Claude invokes `commit-commands:commit`
-- **THEN** its line names it `commit`, from `commit-commands`
+- **THEN** its line names it `commit-commands:commit`, with no word for where it comes from
 
 #### Scenario: Built-in skill
-- **WHEN** Claude invokes a skill that ships with Claude Code
-- **THEN** its line reads `built-in` as where it comes from
+- **WHEN** Claude invokes `claude-api`, a skill that ships with Claude Code
+- **THEN** its line reads `claude-api`
+
+#### Scenario: User skill
+- **WHEN** Claude invokes `review`, a skill from the person's own skills folder, in the running process
+- **THEN** its line reads `review · user`
 
 ### Requirement: Updates as skills load
 The pill SHALL update when a skill loads into the main conversation and when the person's message starts a turn.
@@ -219,7 +223,7 @@ The pill SHALL update when a skill loads into the main conversation and when the
 - **THEN** the pill shows `4 · 1 active`
 
 ### Requirement: Transcript is the record
-Which skills count, who loaded each, how many times and with which arguments SHALL come from the main conversation's transcript as Claude Code holds it, read again in each new Claude Code process. Where a skill comes from SHALL come from what Claude Code reported as it loaded in the running process, or from a plugin's prefix on its name. Nothing SHALL be kept with the conversation for the block.
+Which skills count and how many times each loaded SHALL come from the main conversation's transcript as Claude Code holds it, read again in each new Claude Code process. Where a skill comes from SHALL come from what Claude Code reported as it loaded in the running process. Nothing SHALL be kept with the conversation for the block.
 
 #### Scenario: Rewind
 - **WHEN** the conversation is rewound to a point before its third skill loaded

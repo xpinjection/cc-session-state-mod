@@ -4,12 +4,12 @@
 import type { AgentInfo } from 'claude-code'
 
 import type { SubagentEnd, SubagentRecord, Subagents } from '../../types'
+import { PAGE_SIZE, lastPage, pageLine, type PageTurn } from '../card-pages'
 import { short } from '../context/format'
 import { modelName } from '../model-name'
 import { activeTime, endedTime } from './format'
 
-/** A button of the card's page line: its label and the page, from 0, that a press shows. */
-export type PageTurn = { label: 'newer' | 'older'; page: number }
+export { PAGE_SIZE, type PageTurn }
 
 /**
  * A line of the hover card; `openId` names the agent its `open` button shows,
@@ -48,9 +48,6 @@ const ENDED: Readonly<Partial<Record<AgentInfo['status'], SubagentEnd>>> = {
   failed: 'failed',
   killed: 'stopped',
 }
-
-/** How many agents a page of the card lists. */
-export const PAGE_SIZE = 5
 
 /** The card's width, in cells: at least wide enough for a `general-purpose` agent's line, and at most this wide. */
 const CARD_WIDTH = { least: 64, most: 100 }
@@ -188,11 +185,6 @@ function heading(count: number, active: number): string {
   return active > 0 ? `${agents} · ${active} active` : agents
 }
 
-/** The last page, from 0, for `count` agents. */
-function lastPage(count: number): number {
-  return Math.max(0, Math.ceil(count / PAGE_SIZE) - 1)
-}
-
 /**
  * The page to draw for the agents counted, by id: the first once one counts
  * that the pill has not counted before, since a new agent started; otherwise
@@ -204,23 +196,6 @@ export function pageShown(held: HeldPage, ids: readonly string[]): number {
   const seen = new Set(held.seen)
   if (ids.some(id => !seen.has(id))) return 0
   return Math.min(Math.max(0, Math.floor(held.page)), lastPage(ids.length))
-}
-
-/**
- * The card's last line with more agents than a page: where the page's agents
- * stand in the list and how many count (`6–10 of 12`, or `11 of 11` for a page
- * of one), with `newer` while an earlier page exists and `older` while a
- * later one does.
- */
-function pageLine(page: number, count: number): ViewLine {
-  const first = page * PAGE_SIZE + 1
-  const last = Math.min(count, (page + 1) * PAGE_SIZE)
-  const turns: PageTurn[] = [
-    ...(page > 0 ? [{ label: 'newer' as const, page: page - 1 }] : []),
-    ...(page < lastPage(count) ? [{ label: 'older' as const, page: page + 1 }] : []),
-  ]
-  const place = first === last ? `${first}` : `${first}–${last}`
-  return { text: `${place} of ${count}`, isDim: true, turns }
 }
 
 /**

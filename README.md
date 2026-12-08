@@ -89,7 +89,7 @@ The idea comes from the [cache-tax](https://github.com/karanb192/cache-tax) mod 
 
 ## The subagents pill
 
-Last in the band, right after the last other pill shown. It shows the subagents the main conversation started: a robot, how many, and how many are still active, such as `7 · 2 active`, or `7` once all have ended. It is hidden until the conversation's first subagent.
+Right after the last of the context, 5-hour, 7-day and cache pills shown, and before the skills pill. It shows the subagents the main conversation started: a robot, how many, and how many are still active, such as `7 · 2 active`, or `7` once all have ended. It is hidden until the conversation's first subagent.
 
 - It counts each Agent call of the main conversation that started an agent, and an agent Claude Code lists as started from the main conversation with no Agent call (a plugin's, say) while it is listed. An agent's own subagents, teammates and a workflow's agents do not count.
 - An agent is active while it waits to start, runs, or waits on work of its own.
@@ -110,6 +110,25 @@ To know which agents ran, the mod reads the main conversation's transcript throu
 
 The robot follows the agents pill of the token-weather-usage mod in [augiefra/claude-mods](https://github.com/augiefra/claude-mods) (Apache-2.0), which shows one; it is drawn for this mod. See `NOTICE`.
 
+## The skills pill
+
+Last in the band, right after the last other pill shown. It shows the skills the main conversation loaded: an open book, how many, and how many are active in the current turn, such as `4 · 1 active`, or `4` with none active. It is hidden until the conversation's first skill.
+
+- It counts each skill loaded into the main conversation, whether you typed it as `/name` or Claude invoked it through the Skill tool, prompt commands (a command's `.md` file) included. A skill loaded again counts once.
+- Built-in commands that load no skill (`/compact`, `/model`), skills preloaded into a subagent, a subagent's own loads, a Skill call that fails, and a skill that runs in a forked subagent (`context: fork`, whose agent the subagents pill shows) do not count.
+- A loaded skill's text stays in the conversation for later turns. What it sets for its turn does not, by Claude Code's skills documentation: its `allowed-tools` grants clear when you send a message after the turn that loaded it ends, and its `model` and `effort` apply to that turn. So a skill is active from its load until your next message starts a turn, and loading it again makes it active again. A message you type while a turn runs, and a turn a finished background agent wakes, change nothing. A new Claude Code process (an app restart, a resume, a rewind or a branch) starts with no skill active; a resume does not keep a skill's grants either.
+
+Hover the pill for a card: `4 skills · 1 active`, then every skill, five at a time: the active ones first, then the others, each group with the latest loaded first. Each skill's line gives its name as it was loaded, where it comes from, and how often it loaded, such as `openspec-explore · project · ● active` or `commit-commands:commit · ×2`. A plugin's skill keeps its plugin's prefix in its name and shows no other word for where it comes from, and a skill that ships with Claude Code shows its name alone. Any other reads `project`, `user`, `managed` (an organization's), `MCP` or `claude.ai`; Claude Code reports that only as a skill loads, so after an app restart those skills show their name alone. The line does not say who loaded a skill: when you name several skills in one message, Claude Code runs the first and hands it the rest, and Claude then loads those itself, so the transcript cannot tell your picks from Claude's.
+
+With more than five skills, the card ends with the same page line and `newer` and `older` buttons as the subagents card. It keeps the page you turned to while the pointer leaves and comes back, and goes back to the first page when a skill loads, so that skill shows. An app restart, a resume, a rewind, a branch and a reload of the mod start on the first page.
+
+The pill updates when a skill loads, within about a second, and when your message starts a turn.
+
+To know which skills loaded, the mod reads the main conversation's transcript through Claude Code: the whole of it once in each new Claude Code process, then only the newest rows. It tells a skill you typed by how Claude Code writes the command in the transcript, which Claude Code does not document: if that changes, typed skills stop counting while the skills Claude invokes still count. What it read is kept only for the running session. So:
+
+- After a rewind, a branch or a resume, the pill counts the skills of the conversation as it then stands.
+- After a compaction the running session keeps every skill it read. Once Claude Code starts again (an app restart, a resume, a rewind or a branch), skills loaded before the compaction drop out and only those loaded since count, since the transcript Claude Code reads no longer holds the earlier ones.
+
 ## What the mod keeps
 
 The mod keeps two small values with the conversation itself:
@@ -123,7 +142,7 @@ Besides those, the mod keeps two small values in its own store, a JSON file of t
 
 A keep-warm window, with its pings' count and what they read, is kept only for the running session, so a restart, a resume, a rewind or a branch never brings an old one back. So is the size of the latest response during a turn: once the turn ends, the reading kept with the conversation takes its place, and a rewind, a branch or a resume shows the reading kept for that point, never a size from the middle of a turn. So is which limit windows the latest reply reported: each new process learns its account's windows from its own first reply.
 
-For the subagents pill the mod reads the main conversation's transcript through Claude Code. What it read, with what Claude Code listed of the ended agents, is kept only for the running session: never with the conversation, in the store or anywhere else, and the model never reads it.
+For the subagents and skills pills the mod reads the main conversation's transcript through Claude Code. What it read, with what Claude Code listed of the ended agents, and which skills are active and where each skill came from as Claude Code reported it, is kept only for the running session: never with the conversation, in the store or anywhere else, and the model never reads it.
 
 The mod keeps nothing else: no other files, no settings. Its only requests are the keep-warm pings a press on one of the keep-warm lengths starts, sent through Claude Code's own client and credentials; it makes no other network request. The transcript and the store's file can be read and edited by anyone with access to them, so the mod checks every value that comes back before using it.
 

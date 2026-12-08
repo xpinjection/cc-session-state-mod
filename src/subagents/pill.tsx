@@ -5,6 +5,7 @@
 import type { AgentInfo, EngineInterface } from 'claude-code'
 
 import type { CardLine, DesktopUi, Pill } from '../band'
+import { pageButtons } from '../card-pages'
 import { armRead, heldSubagents } from './block'
 import { ICON_SIZE, ROBOT_ALT, TINT, robot } from './icon'
 import { heldPage, holdPage } from './page'
@@ -38,12 +39,7 @@ function cardLine($: EngineInterface, line: ViewLine, seen: readonly string[]): 
   if (openId !== undefined) {
     return { ...shown, buttons: [{ key: `open:${openId}`, label: 'open', onPress: () => openAgent($, openId) }] }
   }
-  if (turns !== undefined) {
-    const buttons = turns.map(turn => ({ key: `page:${turn.label}`, label: turn.label, onPress: () => turnPage($, turn, seen) }))
-    // The last page keeps `older`'s place, so `newer` does not move under the pointer that just pressed `older`.
-    const hasOlder = turns.some(turn => turn.label === 'older')
-    return { ...shown, buttons: hasOlder ? buttons : [...buttons, null] }
-  }
+  if (turns !== undefined) return { ...shown, buttons: pageButtons(turns, turn => turnPage($, turn, seen)) }
   return shown
 }
 

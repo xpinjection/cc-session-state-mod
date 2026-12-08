@@ -22,6 +22,13 @@ import {
   launchRow,
   limitsOf,
   listedAgent,
+  localCommandRow,
+  localOutputRow,
+  plainCommandRow,
+  skillAnswerRow,
+  skillCallRow,
+  skillsSession,
+  typedSkillRow,
   measured,
   notificationRow,
   promptCache,
@@ -308,4 +315,80 @@ test('the command list stand-in lists /compact or not, rejects on its switch, an
 
   expect(states).toEqual([{ mode: 'manual' }, { mode: 'off' }, { mode: 'manual' }])
   expect(list.calls).toBe(3)
+})
+
+test("the skill rows read back through the skills block's own reads as the Findings record them", async ($, on) => {
+  const session = skillsSession($, on, [
+    typedSkillRow('openspec-explore', 'add a pill'),
+    textRow('assistant', 'Exploring.'),
+    skillCallRow('toolu_1', 'plugin-dev:plugin-structure', { args: 'second' }),
+    skillAnswerRow('toolu_1', 'plugin-dev:plugin-structure'),
+    localCommandRow('model', 'sonnet'),
+    localOutputRow('Set model to `sonnet (claude-sonnet-5-5)`'),
+    plainCommandRow('probe-fork'),
+    skillCallRow('toolu_2', 'probe-fork', { answer: 'forked' }),
+    skillAnswerRow('toolu_2', 'probe-fork', 'forked'),
+    skillCallRow('toolu_3', 'nope', { answer: 'error' }),
+    skillCallRow('toolu_4', 'claude-api', { answer: 'unanswered' }),
+  ])
+  await session.draw()
+  await session.advance(0)
+
+  expect(session.held.reads).toEqual([{ last: 4096 }])
+  expect(session.value()?.loads).toEqual([
+    { id: 'row-1', name: 'openspec-explore' },
+    { id: 'toolu_1', name: 'plugin-dev:plugin-structure' },
+  ])
+  expect(session.value()?.pending).toEqual([{ id: 'toolu_4', name: 'claude-api' }])
+  expect(session.value()?.lastRow).toBe('row-11')
+})
+
+test("a typed skill reaches the hooks in Claude Code's order: its prompt expanded while the message enters, its row in the transcript", async ($, on) => {
+  const session = skillsSession($, on)
+  await session.draw()
+  await session.advance(0)
+
+  const result = await session.type('/probe-user hello', { skill: { source: 'userSettings', path: '/home/.claude/skills/probe-user/SKILL.md' } })
+  expect(result).toEqual({ text: '/probe-user hello' })
+  expect(session.submitted).toEqual(['/probe-user hello'])
+  expect(session.expanded).toEqual(['Base directory for this skill: /skills/probe-user\n\nDo what probe-user says.'])
+  expect(session.held.rows.at(-1)?.text).toBe(
+    '<command-message>probe-user</command-message>\n<command-name>/probe-user</command-name>\n<command-args>hello</command-args>',
+  )
+  expect(session.value()?.active).toEqual(['probe-user'])
+  expect(session.value()?.origins).toEqual({ 'probe-user': { source: 'userSettings', plugin: null } })
+})
+
+test('a message the engine drops enters nothing and expands no skill', async ($, on) => {
+  const session = skillsSession($, on)
+  session.dropReason = 'not now'
+  expect(await session.type('/probe-user', { skill: {} })).toEqual({ drop: 'not now' })
+  expect(session.expanded).toEqual([])
+  expect(session.held.rows).toEqual([])
+})
+
+test('a Skill call enters the transcript unanswered, then answered with the row carrying its answer, late on its switch', async ($, on) => {
+  const session = skillsSession($, on)
+  expect(await session.callSkill('toolu_1', 'probe-user', { args: 'second', isAnswerLate: true })).toEqual({
+    result: { success: true, commandName: 'probe-user' },
+    text: 'Launching skill: probe-user',
+  })
+  expect(session.expanded).toHaveLength(1)
+  expect(session.held.rows.map(row => row.toolUses[0]?.result)).toEqual([undefined])
+
+  session.landAnswer('toolu_1')
+  expect(session.held.rows.map(row => row.uuid)).toEqual(['row-1', 'row-2'])
+  expect(session.held.rows[0]?.toolUses[0]?.result).toEqual({ success: true, commandName: 'probe-user' })
+  expect(session.held.rows[1]?.toolResults?.[0]?.tool_use_id).toBe('toolu_1')
+})
+
+test("the Skill call stand-in answers a fork, an error and a refusal as Claude Code does; an agent's call leaves no row", async ($, on) => {
+  const session = skillsSession($, on)
+  expect(await session.callSkill('toolu_1', 'probe-fork', { answer: 'forked' })).toMatchObject({ result: { status: 'forked' } })
+  expect(await session.callSkill('toolu_2', 'nope', { answer: 'error' })).toMatchObject({ isError: true })
+  expect(await session.callSkill('toolu_3', 'x', { answer: 'denied' })).toEqual({ deny: 'Permission to use Skill has been denied.' })
+  const rowsBefore = session.held.rows.length
+  await session.callSkill('toolu_4', 'probe-user', { agentId: 'a1' })
+  expect(session.held.rows).toHaveLength(rowsBefore)
+  expect(session.expanded).toHaveLength(2)
 })

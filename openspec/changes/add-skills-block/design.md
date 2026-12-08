@@ -39,7 +39,7 @@ src/skills/block.ts        the skill.prompt, prompt.submit and Skill tool.call h
                            the transcript reads; the session value and its write helper
 src/skills/transcript.ts   pure: rows -> loads (typed commands, Skill calls), merged by load id
 src/skills/view.ts         pure: session value + held page -> hidden, or count, active, card lines
-src/skills/format.ts       where a skill comes from, its name without a plugin's prefix, the arguments line
+src/skills/format.ts       where a skill comes from, in the card's words
 src/skills/icon.ts         the skill icon as SVG, the tint
 src/skills/pill.tsx        draws the view as a Pill, its page buttons; arms the timer
 src/skills/page.ts         the page the card shows, held by the running process
@@ -60,13 +60,14 @@ Last, after the subagents pill. Its width changes as skills load, and last it mo
 loads read  = the main conversation's skill loads in its transcript, from the session value
 active      = the names loaded in the main conversation since the person's latest message
               that started a turn, as this process's hooks saw them
-counted     = the names of loads read; while the last read failed, with active added
+counted     = the names of loads read; while the last read failed, with the names this
+              process saw load added
 active shown = active names that count
 ```
 
 A rewind, a branch and a resume each start a new process that reads the conversation it has, so the count comes out right with no restore code, as for the subagents block. Active needs the turn boundaries, which the transcript does not mark: a person's message that started a turn reads the same in a row as one typed over a running turn and delivered into it, and rows carry no time. The hooks see both exactly (`prompt.submit`'s `turnId`), so active is the running process's, and a new process starts with none (spec: "Active in a new process"). A skill's grants are the running process's too, and the person's next message would end them anyway.
 
-Active names show only once a read finds their load, which keeps out a forked skill's prompt and anything else that is no load of the main conversation. A read is armed a second after each load, so a new skill shows within about a second. While the last read failed, active names count on their own (spec: "Transcript read failure").
+Active names show only once a read finds their load, which keeps out a forked skill's prompt and anything else that is no load of the main conversation. A read is armed a second after each load, so a new skill shows within about a second. While the last read failed, the names this process saw load count on their own (`seen`, spec: "Transcript read failure"), active or not; a read that works forgets those it found.
 
 Alternatives:
 - Active read from the transcript: the loads after the latest row that is the person's message. Rejected: that row cannot be told from one delivered into a running turn, or from a notification or a command's output, without guessing at text forms.
@@ -81,15 +82,14 @@ value with a lastRow      -> read { after: lastRow }
   { deny }                -> read { last: 4096 }, merged by load id
 rows -> for each assistant row's Skill toolUses:
           answered with success (not isError; a record with success true and a commandName,
-            and no status 'forked'): a load by Claude; id the tool_use_id; name input.skill,
-            else the record's commandName; arguments input.args
-          not answered yet: held as pending (id, name, arguments)
+            and no status 'forked'): a load; id the tool_use_id; name input.skill, else the
+            record's commandName
+          not answered yet: held as pending (id, name)
           answered otherwise (an error, a refusal, forked): nothing
         for each user row's toolResults answering a pending call: by the same test, a load
-          by Claude from the pending call, or nothing; either way the call is no longer pending
+          from the pending call, or nothing; either way the call is no longer pending
         for each user row whose text opens <command-message>NAME</command-message>, then
-          <command-name>/NAME</command-name>: a load by the person; id the row's uuid; name
-          NAME; arguments <command-args>, when present
+          <command-name>/NAME</command-name>: a load; id the row's uuid; name NAME
 lastRow = the last row's uuid
 merge   = by load id, in transcript order; a load already held is not added again
 ```
@@ -110,10 +110,11 @@ Skills = {
   isRead: boolean,                 false after a failed read
   active: string[],                names loaded in the main conversation since the person's
                                    latest message that started a turn
+  seen: string[],                  names this process saw load since a read found them
   origins: Record<name, Origin>    what skill.prompt reported of each skill in this process
 }
-SkillLoad   = { id: string, name: string, by: 'person' | 'claude', args: string | null }
-PendingCall = { id: string, name: string, args: string | null }
+SkillLoad   = { id: string, name: string }
+PendingCall = { id: string, name: string }
 Origin      = { source: string, plugin: string | null }
 ```
 
@@ -123,7 +124,7 @@ The command a person's message types is held only by the running process, in a m
 
 ### Hooks
 
-- `prompt.submit`, bare (no other block holds it). The person's message is `origin.kind` `composer` (the desktop app's and the terminal's Enter) or `bridge` (Remote Control), with no `turnId`. For one of those, the hook empties `active` before calling `next(e)`, with a write of its own value, so a skill the message types is added after the clear. With `command` set, it holds the command's name as typed in flight until `next(e)` resolves. If `next(e)` resolves with a `drop`, it puts the earlier `active` back. Nothing else changes `active`: a message with a `turnId` (typed over a running turn), a background agent's notice (`task-notification`), or any other origin. `/model` and `/compact` raise no `prompt.submit` (Findings).
+- `prompt.submit`, bare (no other block holds it). The person's message is `origin.kind` `composer` (the desktop app's and the terminal's Enter) or `bridge` (Remote Control), with no `turnId`. For one of those, the hook empties `active` before calling `next(e)`, with a write of its own value, so a skill the message types is added after the clear. With `command` set, it holds the command's name as typed in flight until `next(e)` resolves. If `next(e)` resolves with a `drop`, or rejects, it puts the earlier `active` back; a rejection passes on. Nothing else changes `active`: a message with a `turnId` (typed over a running turn), a background agent's notice (`task-notification`), or any other origin. `/model` and `/compact` raise no `prompt.submit` (Findings).
 - `tool.call` on `{ tool: 'Skill' }`. On the main loop (no `agentId`), once `next(e)` resolves without `deny` or `isError`, and with a record that does not say `status: 'forked'`, it adds `input.skill` to `active` and arms a read at 1 second. A subagent's call and a forked call change nothing.
 - `skill.prompt`, bare. Passes the event on first and resolves to what `next(e)` resolved to. It notes the skill's `source` and `pluginName` in `origins`. When its skill is the command typed in flight, it adds the name to `active` and arms a read at 1 second. Names are compared as they are: the typed command, `skill.prompt`'s `skill`, the Skill call's `input.skill` and its record's `commandName` were the same string, a plugin's prefix included (Findings). Some loads raise `skill.prompt` with no command typed in flight: a typed skill that runs as a fork (it raises no `prompt.submit`), a subagent's Skill call, and a preload. Each of those only notes the origin.
 
@@ -158,10 +159,11 @@ No list, clock or usage read: the view needs the value alone.
 
 ### The view
 
-- Each counted name takes from its loads: `by` and `args` of its latest load, how many loads it has, and its place by its latest load.
+- Each counted name takes from its loads how many it has, and its place by its latest load.
 - Order: active names first, then the rest, each group by latest load, newest first.
-- Line: name without a plugin's prefix; where it comes from (from `origins`, else the prefix's plugin, else left out); `by you` or `by Claude`; `×n` from 2 loads; `● active`. Under it, dim, the arguments' first line cut to 80 characters with `…`, when not empty.
-- Where it comes from: `projectSettings` `project`, `userSettings` `user`, `policySettings` `managed`, `plugin` the plugin's name, `built-in` `built-in`, `mcp` `MCP`, `syncedSkills` `claude.ai`, any other word as given.
+- Line: the name as loaded, a plugin's prefix included; where it comes from (from `origins`, else left out); `×n` from 2 loads; `● active`. Nothing under it.
+- Where it comes from: `projectSettings` `project`, `userSettings` `user`, `policySettings` `managed`, `mcp` `MCP`, `syncedSkills` `claude.ai`, any other word as given; nothing for `plugin`, whose name carries its prefix, or for `built-in`.
+- The walk-through (task 7.2) took out two parts of the first line. Who loaded a skill (`by you`, `by Claude`) misled: when the person names several skills in one message, Claude Code types the first and hands the rest to it as arguments, and Claude then invokes those, so the transcript says Claude loaded skills the person named. Nothing in the rows tells the two apart without reading the message's text. The arguments under the line repeated the message, with nothing to act on. A plugin's skill now keeps its prefix in its name instead of a word for its plugin, and a built-in skill shows no word.
 - Heading: `4 skills · 1 active`, `4 skills`, `1 skill`.
 - Width: as wide as the widest line among all counted skills, so it holds as pages turn, with room for the page line's two buttons; at most 100 cells.
 

@@ -7,6 +7,7 @@ import { cachePill } from './cache/pill'
 import { contextPill } from './context/pill'
 import { fiveHourPill } from './five-hour/pill'
 import { sevenDayPill } from './seven-day/pill'
+import { skillsPill } from './skills/pill'
 import { subagentsPill } from './subagents/pill'
 
 /**
@@ -23,6 +24,7 @@ export async function blockPills($: EngineInterface, ui: DesktopUi): Promise<Pil
     await sevenDayPill($, ui).catch(() => null),
     await cachePill($, ui).catch(() => null),
     await subagentsPill($, ui).catch(() => null),
+    await skillsPill($, ui).catch(() => null),
   ]
   return pills.filter(pill => pill !== null)
 }

@@ -256,6 +256,57 @@ export type Subagents = {
   startedIds: string[]
 }
 
+/** One load of a skill into the main conversation, as the skills block read it from the transcript. */
+export type SkillLoad = {
+  /** The load's own id: the typed command row's uuid, or the Skill call's `tool_use_id`. */
+  id: string
+  /** The skill's name as loaded, a plugin's prefix included (`commit-commands:commit`). */
+  name: string
+}
+
+/** A Skill call of the main conversation read before its answer: what its answer row completes. */
+export type PendingSkillCall = {
+  /** The call's `tool_use_id`. */
+  id: string
+  /** The skill it asked for, as `input.skill` named it. */
+  name: string
+}
+
+/** Where a skill comes from, as `skill.prompt` reported it in the running process. */
+export type SkillOrigin = {
+  /** Claude Code's word for the source (`projectSettings`, `plugin`, `built-in`, ...). */
+  source: string
+  /** The plugin that provides it; null when none. */
+  plugin: string | null
+}
+
+/**
+ * What the skills block read of the main conversation's skill loads, with
+ * the skills active in the current turn, held as a session value without
+ * `lasts`: the loads are read again from the transcript in each new process,
+ * and what is active is the running process's, so nothing may bring an old
+ * one back.
+ */
+export type Skills = {
+  /** The main conversation's loads, in transcript order. */
+  loads: SkillLoad[]
+  /** Skill calls read before their answer. */
+  pending: PendingSkillCall[]
+  /** The uuid of the last transcript row read; null before the first read. */
+  lastRow: string | null
+  /** False after a read failed, until one succeeds. */
+  isRead: boolean
+  /** The names loaded in the main conversation since the person's latest message that started a turn. */
+  active: string[]
+  /**
+   * The names this process saw load into the main conversation since the last
+   * read that worked, the latest last: counted while reads fail.
+   */
+  seen: string[]
+  /** What `skill.prompt` reported of each skill in this process, by name. */
+  origins: Record<string, SkillOrigin>
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'session-state': {
@@ -267,6 +318,7 @@ declare module 'claude-code' {
       sevenDay: SevenDayReading | null
       windows: ReportedWindows | null
       subagents: Subagents | null
+      skills: Skills | null
     }
   }
 }

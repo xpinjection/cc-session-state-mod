@@ -6,17 +6,21 @@ import type {
   CommandInfo,
   ModelForkRequest,
   On,
+  PromptOrigin,
+  PromptSubmitInput,
+  PromptSubmitResult,
   SessionContextBreakdown,
   SessionContextUsage,
   SessionMeasureInput,
   SessionMessage,
   SessionPromptCache,
   SessionRateLimit,
+  SkillPromptResult,
   UsageUnit,
 } from 'claude-code'
 import { mock, type Engine, type MockClock } from 'claude-code/testing'
 
-import type { Cache, FiveHourReading, Reading, SevenDayReading, SubagentRecord, Subagents } from '../types'
+import type { Cache, FiveHourReading, Reading, SevenDayReading, SkillLoad, Skills, SubagentRecord, Subagents } from '../types'
 
 /** The band above the prompt, as a surface asks the plugin to draw it. */
 export const BAND = {
@@ -1058,10 +1062,25 @@ export type SubagentsSession = {
 }
 
 /**
+ * Answers the skills block's session value as a read that found no skill
+ * until the plugin writes its own, so the block makes no read of its own and
+ * runs no timer: a session whose transcript holds no skill load, as the
+ * subagents tests' do.
+ */
+export function readSkillsBlock(on: On) {
+  on('state.get', { plugin: 'session-state', key: 'skills' }, async (_, e, next) => {
+    const held = await next(e)
+    if (held.value?.version !== 0) return held
+    return { value: { value: skills(), version: 1 } }
+  })
+}
+
+/**
  * The engine beneath a session at `now` whose main conversation's transcript
  * holds `rows`: the clock, the transcript and agent list stand-ins, spawns
  * the engine starts as `toolu_<id>` names them, the session's figures, and
- * every redraw, session value write and view switch the plugin asks for.
+ * every redraw, session value write and view switch the plugin asks for. The
+ * skills block holds a read that found no skill (readSkillsBlock).
  */
 export function subagentsSession($: Engine, on: On, rows: readonly SessionMessage[] = [], now = 0): SubagentsSession {
   quiet(on)
@@ -1074,6 +1093,7 @@ export function subagentsSession($: Engine, on: On, rows: readonly SessionMessag
     if (e.event === 'ui.render') redraws.push(clock.now())
     return { value: undefined }
   })
+  readSkillsBlock(on)
   const values: SubagentsSession['values'] = []
   on('state.set', { plugin: 'session-state', key: 'subagents' }, (_, e, next) => {
     values.push({ value: e.value as Subagents | null, lasts: e.lasts })
@@ -1108,4 +1128,353 @@ export function subagentsSession($: Engine, on: On, rows: readonly SessionMessag
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   return session
+}
+
+/**
+ * The user row of a skill or prompt command the person typed, as Claude Code
+ * writes it: `<command-message>` first, then `<command-name>`, then
+ * `<command-args>` when given (add-skills-block, Findings).
+ */
+export function typedSkillRow(name: string, args?: string): SessionMessage {
+  const argsTag = args === undefined ? '' : `\n<command-args>${args}</command-args>`
+  return textRow('user', `<command-message>${name}</command-message>\n<command-name>/${name}</command-name>${argsTag}`)
+}
+
+/** The user row of a built-in that runs locally (`/compact`, `/model`): `<command-name>` first, indented. */
+export function localCommandRow(name: string, args = ''): SessionMessage {
+  return textRow(
+    'user',
+    `<command-name>/${name}</command-name>\n            <command-message>${name}</command-message>\n            <command-args>${args}</command-args>`,
+  )
+}
+
+/** The user row a local built-in's output leaves after its command row. */
+export function localOutputRow(output: string): SessionMessage {
+  return textRow('user', `<local-command-stdout>${output}</local-command-stdout>`)
+}
+
+/** The plain `/name` row of a typed skill that ran as a fork or refused to run. */
+export function plainCommandRow(name: string): SessionMessage {
+  return textRow('user', `/${name}`)
+}
+
+/** How a Skill call was answered: the skill loaded, it ran in a fork, it failed, or no answer yet. */
+export type SkillAnswer = 'loaded' | 'forked' | 'error' | 'unanswered'
+
+/** What a Skill call's use or result carries for each answer: its record and the text the model read. */
+function skillOutcome(skill: string, answer: Exclude<SkillAnswer, 'unanswered'>) {
+  if (answer === 'loaded') return { result: { success: true, commandName: skill }, text: `Launching skill: ${skill}` }
+  if (answer === 'forked') {
+    const result = { success: true, commandName: skill, status: 'forked', agentId: 'afork1', result: 'done' }
+    return { result, text: `Skill "${skill}" completed (forked execution).\n\nResult:\ndone` }
+  }
+  const text = `<tool_use_error>Unknown skill: ${skill}</tool_use_error>`
+  return { result: text, text, isError: true as const }
+}
+
+/**
+ * The assistant row of a Skill call `id` asking for `skill`, as Claude Code
+ * writes it: answered with its record, or, read before its answer, with no
+ * result or text (add-skills-block, Findings).
+ */
+export function skillCallRow(id: string, skill: string, fields: { args?: string; answer?: SkillAnswer } = {}): SessionMessage {
+  const answer = fields.answer ?? 'loaded'
+  const input = fields.args === undefined ? { skill } : { skill, args: fields.args }
+  const use = { tool_use_id: id, tool: 'Skill', input }
+  return { role: 'assistant', text: '', toolUses: [answer === 'unanswered' ? use : { ...use, ...skillOutcome(skill, answer) }] }
+}
+
+/** The user row that carries Skill call `id`'s answer. */
+export function skillAnswerRow(id: string, skill: string, answer: Exclude<SkillAnswer, 'unanswered'> = 'loaded'): SessionMessage {
+  const outcome = skillOutcome(skill, answer)
+  return {
+    role: 'user',
+    text: '',
+    toolUses: [],
+    toolResults: [{ tool_use_id: id, text: outcome.text, isError: outcome.isError === true, result: outcome.result }],
+  }
+}
+
+/** A load of `name`, its id `toolu_<name>` unless given. */
+export function skillLoad(name: string, fields: Partial<SkillLoad> = {}): SkillLoad {
+  return { id: `toolu_${name}`, name, ...fields }
+}
+
+/** The skills block's session value after a read that found nothing: no load, none active. */
+export function skills(fields: Partial<Skills> = {}): Skills {
+  return { loads: [], pending: [], lastRow: 'row-0', isRead: true, active: [], seen: [], origins: {}, ...fields }
+}
+
+/**
+ * Answers the subagents block's session value as a read that found no agent
+ * until the plugin writes its own, so the block makes no read of its own and
+ * runs no timer: a session whose main conversation started no agent, as the
+ * skills tests' do.
+ */
+export function readSubagentsBlock(on: On) {
+  on('state.get', { plugin: 'session-state', key: 'subagents' }, async (_, e, next) => {
+    const held = await next(e)
+    if (held.value?.version !== 0) return held
+    return { value: { value: subagents(), version: 1 } }
+  })
+}
+
+/** Where a skill's prompt comes from, as Claude Code tells `skill.prompt`. */
+export type SkillSourceFields = { source?: string; pluginName?: string; path?: string }
+
+/** How the engine answers a Skill call: the skill loaded, ran in a fork, failed, or the call was refused. */
+export type SkillCallAnswer = 'loaded' | 'forked' | 'error' | 'denied'
+
+/** The engine's hold at the bottom of an event, while the test raises what Claude Code raises within it. */
+type BottomGate = { reached: () => void; held: Promise<void> }
+
+/** A session as the skills block sees it, with what the test drives and reads. */
+export type SkillsSession = {
+  /** The main conversation's transcript beneath the plugin. */
+  held: AgentsStandIn
+  clock: MockClock
+  /** Each write of the session value: its value and `lasts`. */
+  values: { value: Skills | null; lasts: unknown }[]
+  /** The session value as last written; null before any write. */
+  value: () => Skills | null
+  /** Each prompt's text as it reached the engine beneath the plugin. */
+  submitted: string[]
+  /** Each skill prompt's text as it reached the engine beneath the plugin. */
+  expanded: string[]
+  /** While set, the engine drops the next prompt with this reason, before any skill is expanded. */
+  dropReason: string | null
+  /** While set, the engine fails the next prompt with this error, before any skill is expanded. */
+  rejectReason: string | null
+  /** Draws the band once, as the app does when it shows it. */
+  draw: () => Promise<void>
+  /**
+   * The person's message typed at the prompt box, as the desktop app raises
+   * it: `composer`, with no `turnId` unless given. A `/name` line is a
+   * command; with `skill`, it loads that skill: its row enters the transcript
+   * and Claude Code expands its prompt while the message enters, after
+   * `within`, what else happens while it enters (another prompt, say).
+   */
+  type: (
+    text: string,
+    fields?: { skill?: SkillSourceFields; turnId?: string; origin?: PromptOrigin; within?: () => Promise<unknown> },
+  ) => Promise<PromptSubmitResult>
+  /**
+   * A Skill call, of the main conversation or, with `agentId`, an agent's.
+   * The main conversation's call row enters the transcript as it starts; a
+   * skill that loads or forks has its prompt expanded within the call; the
+   * answer row enters as the call resolves, or with `isAnswerLate` only once
+   * `landAnswer` is called.
+   */
+  callSkill: (
+    id: string,
+    skill: string,
+    fields?: { args?: string; agentId?: string; answer?: SkillCallAnswer; isAnswerLate?: boolean } & SkillSourceFields,
+  ) => Promise<unknown>
+  /** Puts a late Skill call's answer in the transcript: its use answered, and the row carrying its answer. */
+  landAnswer: (id: string) => void
+  /** A skill's prompt expanded with no command typed and no Skill call of the main conversation: a preload, say. */
+  expand: (skill: string, fields?: SkillSourceFields) => Promise<SkillPromptResult>
+  /** Moves the clock on, firing the timers due. */
+  advance: (ms: number) => Promise<void>
+}
+
+/** The prompt text Claude Code expands for a skill, as the stand-in gives it. */
+const skillText = (skill: string) => `Base directory for this skill: /skills/${skill}\n\nDo what ${skill} says.`
+
+/**
+ * The engine beneath a session whose main conversation's transcript holds
+ * `rows`: the clock, the transcript stand-in, the person's messages, Skill
+ * calls and skill prompts in the order Claude Code raises them (add-skills-block,
+ * Findings), and every session value write. The subagents block holds a read
+ * that found no agent (readSubagentsBlock).
+ */
+export function skillsSession($: Engine, on: On, rows: readonly SessionMessage[] = [], now = 0): SkillsSession {
+  quiet(on)
+  on('session.id', () => ({ value: 'session-1' }))
+  on('session.model', () => ({ value: 'claude-opus-5-5' }))
+  on('ui.invalidate', () => ({ value: undefined }))
+  const clock = mock.clock(on, { now })
+  const held = agents(on, rows)
+  readSubagentsBlock(on)
+  const values: SkillsSession['values'] = []
+  on('state.set', { plugin: 'session-state', key: 'skills' }, (_, e, next) => {
+    values.push({ value: e.value as Skills | null, lasts: e.lasts })
+    return next(e)
+  })
+
+  let gate: BottomGate | null = null
+  /** Holds the event now being raised at the bottom; resolves once it got there, with what lets it go on. */
+  const holdAtBottom = () => {
+    let reached: () => void = () => undefined
+    let release: () => void = () => undefined
+    const atBottom = new Promise<void>(resolve => (reached = resolve))
+    gate = { reached: () => reached(), held: new Promise<void>(resolve => (release = resolve)) }
+    return { atBottom, release: () => release() }
+  }
+  const passBottom = async () => {
+    const held = gate
+    gate = null
+    if (held === null) return
+    held.reached()
+    await held.held
+  }
+  const expandWithin = (skill: string, fields: SkillSourceFields) =>
+    $.skill.prompt({
+      skill,
+      text: skillText(skill),
+      frontmatter: {},
+      source: fields.source ?? 'projectSettings',
+      ...(fields.pluginName === undefined ? {} : { pluginName: fields.pluginName }),
+      ...(fields.path === undefined ? {} : { path: fields.path }),
+    })
+
+  const late = new Map<string, () => void>()
+  const answers = new Map<string, SkillCallAnswer>()
+
+  const session: SkillsSession = {
+    held,
+    clock,
+    values,
+    value: () => values.at(-1)?.value ?? null,
+    submitted: [],
+    expanded: [],
+    dropReason: null,
+    rejectReason: null,
+    draw: async () => {
+      const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+      await ui.drawn()
+      await ui.unmount()
+    },
+    type: async (text, fields = {}) => {
+      const [name = '', ...rest] = text.startsWith('/') ? text.slice(1).split(' ') : []
+      const args = rest.join(' ')
+      const input: PromptSubmitInput = {
+        text,
+        origin: fields.origin ?? { kind: 'composer' },
+        wait: false,
+        ...(name === '' ? {} : { command: { name, args } }),
+        ...(fields.turnId === undefined ? {} : { turnId: fields.turnId }),
+      }
+      const isStopped = session.dropReason !== null || session.rejectReason !== null
+      if (fields.skill === undefined || name === '' || isStopped) return $.prompt.submit(input)
+      const { atBottom, release } = holdAtBottom()
+      const submitted = $.prompt.submit(input)
+      await atBottom
+      await fields.within?.()
+      held.add(typedSkillRow(name, args === '' ? undefined : args))
+      await expandWithin(name, fields.skill)
+      release()
+      return submitted
+    },
+    callSkill: async (id, skill, fields = {}) => {
+      const answer = fields.answer ?? 'loaded'
+      const isMain = fields.agentId === undefined
+      answers.set(id, answer)
+      if (isMain) held.add(skillCallRow(id, skill, { ...(fields.args === undefined ? {} : { args: fields.args }), answer: 'unanswered' }))
+      const input = {
+        tool: 'Skill' as const,
+        tool_use_id: id,
+        skill,
+        ...(fields.args === undefined ? {} : { args: fields.args }),
+        ...(fields.agentId === undefined ? {} : { agentId: fields.agentId }),
+      }
+      const isExpanded = answer === 'loaded' || answer === 'forked'
+      const hold = isExpanded ? holdAtBottom() : null
+      const called = $.tool.call(input)
+      if (hold !== null) {
+        await hold.atBottom
+        await expandWithin(skill, fields)
+        hold.release()
+      }
+      const result = await called
+      if (isMain && answer !== 'denied') {
+        const land = () => {
+          const index = held.rows.findIndex(row => row.toolUses.some(use => use.tool_use_id === id))
+          const row = held.rows[index]
+          const answered = skillCallRow(id, skill, { ...(fields.args === undefined ? {} : { args: fields.args }), answer })
+          if (row !== undefined) held.rows[index] = { ...answered, uuid: row.uuid }
+          held.add(skillAnswerRow(id, skill, answer))
+        }
+        if (fields.isAnswerLate === true) late.set(id, land)
+        else land()
+      }
+      return result
+    },
+    landAnswer: id => {
+      late.get(id)?.()
+      late.delete(id)
+    },
+    expand: (skill, fields = {}) => expandWithin(skill, fields),
+    advance: ms => clock.advance(ms),
+  }
+
+  on('prompt.submit', async (_, e) => {
+    if (session.dropReason !== null) {
+      const reason = session.dropReason
+      session.dropReason = null
+      return { drop: reason }
+    }
+    if (session.rejectReason !== null) {
+      const reason = session.rejectReason
+      session.rejectReason = null
+      throw new Error(reason)
+    }
+    await passBottom()
+    session.submitted.push(e.text)
+    return { text: e.text }
+  })
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('skill.prompt', (_, e) => {
+    session.expanded.push(e.text)
+    return { text: e.text }
+  })
+  on('tool.call', { tool: 'Skill' }, async (_, e) => {
+    const answer = answers.get(e.tool_use_id) ?? 'loaded'
+    if (answer === 'denied') return { deny: 'Permission to use Skill has been denied.' }
+    if (answer !== 'error') await passBottom()
+    if (answer === 'error') return { result: { success: false, commandName: e.skill }, text: `Unknown skill: ${e.skill}`, isError: true }
+    if (answer === 'forked') {
+      return {
+        result: { success: true, commandName: e.skill, status: 'forked' as const, agentId: 'afork1', result: 'done' },
+        text: `Skill "${e.skill}" completed (forked execution).\n\nResult:\ndone`,
+      }
+    }
+    return { result: { success: true, commandName: e.skill }, text: `Launching skill: ${e.skill}` }
+  })
+  return session
+}
+
+/** What the skills pill shows on the desktop app, or null when it is hidden. */
+export type SkillsShown = {
+  /** The parts' texts, left to right: the count, then `· 1 active` while any is. */
+  texts: string[]
+  /** The book's SVG source and what it says. */
+  icon: string
+  alt: unknown
+  /** The pill's fill. */
+  fill: unknown
+  card: ShownLine[]
+  /** Whether the card is hidden until the pill is hovered. */
+  isCardOnHover: boolean
+}
+
+/** Mounts the band on the desktop app and reads the skills pill. */
+export async function skillsShown($: Engine): Promise<SkillsShown | null> {
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const tree = await ui.drawn()
+  await ui.unmount()
+  const [pill] = elementsOf(tree, el => el.props?.key === 'skills')
+  if (pill === undefined) return null
+  const children = (pill.children ?? []).filter((child): child is Drawn => typeof child === 'object' && child !== null)
+  const svg = children.find(child => child.type === 'Svg')
+  const [card] = elementsOf(pill, el => el.props?.position === 'absolute')
+  const lines = (card?.children ?? []).filter((child): child is Drawn => typeof child === 'object' && child !== null)
+  return {
+    texts: children.filter(child => child.type === 'Text').map(textOf),
+    icon: String(svg?.props?.source),
+    alt: svg?.props?.alt,
+    fill: pill.props?.backgroundColor,
+    card: lines.map(shownLine),
+    isCardOnHover: card?.props?.display === 'none' && card.hover?.display === 'flex',
+  }
 }
