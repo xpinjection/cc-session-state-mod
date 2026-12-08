@@ -22,7 +22,7 @@ The 7-day pill SHALL show right after the 5-hour pill in the band's order, ahead
 - **THEN** the 7-day pill is drawn first in the band
 
 ### Requirement: Hidden until there is a reading
-The pill SHALL be hidden while no reading of the 7-day window is known, such as on an API key or before any of the mod's sessions on the computer got a response, and once the week's reset time has passed, until a reading of the next week arrives.
+The pill SHALL be hidden while no reading of the 7-day window is known, such as before any of the mod's sessions on the computer got a response, and once the week's reset time has passed, until a reading of the next week arrives.
 
 #### Scenario: No reading
 - **WHEN** none of the mod's sessions on the computer has read a 7-day window

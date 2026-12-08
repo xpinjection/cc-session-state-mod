@@ -18,7 +18,7 @@ The 5-hour pill SHALL show right after the context pill in the band's order, ahe
 - **THEN** the 5-hour pill is drawn first in the band
 
 ### Requirement: Hidden until there is a reading
-The pill SHALL be hidden while no reading of the 5-hour window is known, such as on an API key or before any of the mod's sessions on the computer got a response, and once the window's reset time has passed, until a reading of the next window arrives.
+The pill SHALL be hidden while no reading of the 5-hour window is known, such as before any of the mod's sessions on the computer got a response, and once the window's reset time has passed, until a reading of the next window arrives.
 
 #### Scenario: No reading
 - **WHEN** none of the mod's sessions on the computer has read a 5-hour window
