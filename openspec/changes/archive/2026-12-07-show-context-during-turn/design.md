@@ -142,7 +142,7 @@ Compactions:
 - Neither `/compact` between turns nor the three auto-compactions during the one turn of (e) raised a `turn.step`: no step came between a compaction's start and its end, and the turn's step indices ran on across each. No `precompute` compaction came. So the hook skips no main-thread step with a response.
 - The first step after each auto-compaction reported the compacted conversation's size (81,921, 65,970 and 78,344, after compactions begun at 81,600, 81,921 and 96,254), with a lower `messageCount` than the step before.
 - When a compaction ended, `context.tokens` still read the size from before it. By the next request's send (the next turn's after `/compact`, the next step's during a turn) it was absent, until that request's response came.
-- Auto-compaction ran between a turn's steps, before the request whose input would pass the point: Claude Code's `tokensBefore` (92,161, 90,290 and 105,991) was past the point of 97,000, while the last response's size was not. Each took 27 to 39 seconds.
+- Auto-compaction ran between a turn's steps, before its next request, with the last response at 81,600, 81,921 and 96,254 tokens and Claude Code's `tokensBefore` at 92,161, 90,290 and 105,991, against the reported point of 97,000: twice it ran before either figure reached the point. Each took 27 to 39 seconds. (Corrected on 8 December 2026: this line first said `tokensBefore` was past the point each time.)
 
 Elsewhere, for `adapt-context-to-compaction`:
 

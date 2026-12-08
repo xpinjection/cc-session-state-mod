@@ -21,6 +21,21 @@ The share in use SHALL be the context size over the auto-compact point while aut
 - **WHEN** the context holds 98,300 tokens of a 266,000-token window and Claude Code reports neither an auto-compact point nor whether auto-compact is on
 - **THEN** the share is 37%, of the window
 
+### Requirement: Share during a turn
+During a turn, the share of each main-thread response's size SHALL be measured against what the last reading was measured against, and before the conversation's first reading, against the window.
+
+#### Scenario: Response during a turn
+- **WHEN** the last reading was measured against auto-compact on at 213,000 tokens, and a response during the turn comes back with the context at 150,000 tokens
+- **THEN** the pill shows the Showers icon and the card reads `Showers · 70%`, then `Auto-compact is on at 213k`
+
+#### Scenario: First turn
+- **WHEN** the session's first turn gets a response with the context at 61,000 tokens of a 266,000-token window
+- **THEN** the card reads `Clear · 23% of 266k`, with no line on what the share is measured against
+
+#### Scenario: First turn ends
+- **WHEN** that turn then ends with the context at 61,000 tokens and Claude Code reports auto-compact on at 213,000 tokens
+- **THEN** the card reads `Cloudy · 29%`, then `Auto-compact is on at 213k`
+
 ### Requirement: Weather from the share in use
 The pill SHALL show a weather icon chosen from the share in use: under 25% Clear, under 50% Cloudy, under 75% Showers, under 90% Storm, otherwise Compact soon. Each weather SHALL have its own icon and color.
 
@@ -107,15 +122,19 @@ The pill SHALL have a hover card. Its first line SHALL give the weather's name a
 - **THEN** the card has the first line and the line on auto-compact alone
 
 ### Requirement: Stale state
-When the shown size is known to be out of date and the right one is not known, the pill SHALL show the last size dimmed, hide the change, and its hover card SHALL say that the size updates after the next response. The next response SHALL replace the stale state with a fresh size and no change.
+When the shown size is known to be out of date and the right one is not known, the pill SHALL show the last size dimmed, hide the change, and its hover card SHALL say that the size updates after the next response. The next main-thread response SHALL replace the stale state with a fresh size and no change.
 
 #### Scenario: Stale card
 - **WHEN** the pointer is over a pill in the stale state
 - **THEN** the card gives the weather and share of the last size, the line on what that share was measured against, and, below them, that the size updates after the next response
 
+#### Scenario: Response during the turn
+- **WHEN** a main-thread response comes back during a turn while the pill is in the stale state
+- **THEN** the pill shows the response's size, not dimmed, and no change
+
 #### Scenario: Next response after the stale state
-- **WHEN** a response comes back while the pill is in the stale state
-- **THEN** the pill shows the fresh size, not dimmed, and no change
+- **WHEN** a conversation whose kept reading is stale is resumed, and the next turn's first response comes back
+- **THEN** the pill shows the response's size, not dimmed, and no change, and the turn ends with no change
 
 ### Requirement: Window change follows the model
 When the context window changes, for example after switching to a model with a different window, the share, the weather and the auto-compact point SHALL follow the new window from the next reading.

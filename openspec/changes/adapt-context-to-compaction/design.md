@@ -2,7 +2,7 @@
 
 ## Context
 
-See proposal.md for why, and specs/context-block/spec.md for what the pill and its card show. Today the context block (`src/context/`) takes one reading per main-thread turn: at `turn.complete` without `agentId` and with `usage`, plus once at `session.start` when nothing is kept. It reads `$.session.usage().context` (`tokens`, `window`, `percent`) and keeps the result as the `reading` value with `lasts: "transcript"`. The pill draws that value alone. `weatherFor(percent)` picks the band, and the card is built inline in `pill.tsx`. The archived design (`openspec/changes/archive/2026-12-04-add-context-block/design.md`) gives the restore, stale and fork behaviour this change keeps.
+See proposal.md for why, and specs/context-block/spec.md for what the pill and its card show. Today the context block (`src/context/`) takes one reading per main-thread turn: at `turn.complete` without `agentId` and with `usage`, plus once at `session.start` when nothing is kept. It reads `$.session.usage().context` (`tokens`, `window`, `percent`) and keeps the result as the `reading` value with `lasts: "transcript"`. During a turn it also holds the size of each main-thread response as `liveSize` (`tokens`, `window`, a window `percent`, `turnId`, `sessionId`), a session value without `lasts` that the turn's end drops after keeping the reading; a compaction during a turn keeps the live size's figures as the stale reading (`openspec/changes/archive/2026-12-07-show-context-during-turn/design.md`). The pill draws the live size over the kept reading, with the change since the last turn. `weatherFor(percent)` picks the band, and the card is built inline in `pill.tsx`. The archived design (`openspec/changes/archive/2026-12-04-add-context-block/design.md`) gives the restore, stale and fork behaviour this change keeps.
 
 The API facts this design leans on, from the typings of the build the mod runs on (Claude Code 2.1.335):
 
@@ -17,6 +17,15 @@ The API facts this design leans on, from the typings of the build the mod runs o
 - Claude Code docs (env-vars, settings): `DISABLE_AUTO_COMPACT` turns off auto and idle compaction over `autoCompactEnabled`, and `/compact` still works. `DISABLE_COMPACT` turns off all compaction, `/compact` included. `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` (1 to 100) and `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (100,000 tokens or more) move the point. The docs give no default point.
 - `session.compact` resolves with `tokensBefore?` and `tokensAfter?` (the probe compares `tokensBefore` with the threshold).
 
+What the show-context-during-turn probe already saw of compaction (its design's Findings; CLI 2.1.337 for auto-compaction):
+
+- The person's settings turn auto-compact off (`autoCompactEnabled: false` in `~/.claude/settings.json`), and a variable there reaches every open session. A CLI session started from a shell with the variables set and `--settings` naming a file that sets `autoCompactEnabled` keeps both to that process, but draws no band.
+- With auto-compact off, the summary breakdown gave `isAutoCompactEnabled: false` and no `autoCompactThreshold`, while `CLAUDE_CODE_AUTO_COMPACT_WINDOW` still moved `rawMaxTokens` (`autocompactSource: env`).
+- With it on, `autoCompactThreshold` was the compaction window less 33,000: 97,000 for 130,000, and 167,000 for 200,000. There `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=60` left it at 167,000.
+- `context.window` and `percent` stayed against the model's window of 1,000,000 under the smaller compaction window.
+- With the point reported at 97,000, auto-compaction ran three times in one turn, between its steps: with the last response at 81,600, 81,921 and 96,254 tokens and `tokensBefore` at 92,161, 90,290 and 105,991. Twice it ran before either figure reached the point.
+- No compaction raises a `turn.step`. After one ends, `context.tokens` reads the size from before it until the next request goes out, then nothing until that request's response.
+
 Validator and test-kit rules that shape this (CLAUDE.md):
 
 - A test's `$` answers nothing but `$.state`, `ui.render` and `session.append`. Every other call a hook makes needs a test hook. The existing tests' `session.usage` stand-ins answer whatever the arguments, with no `breakdown`.
@@ -28,7 +37,7 @@ Validator and test-kit rules that shape this (CLAUDE.md):
 
 - One place decides what the share is measured against: the reading, taken in the block's hooks and kept. The pill stays a pure drawing of the kept value.
 - A reading with no breakdown behaves exactly as today. Every existing test then passes unchanged, and a reading kept before this change draws as it did.
-- New calls happen only in hooks, after `next(e)`, never while drawing.
+- New calls happen only in hooks, after `next(e)`, never while drawing. The step hook that holds the live size makes no new call either.
 - The card's lines come from a pure function of the reading, tested without the engine.
 
 **Non-Goals:**
@@ -45,10 +54,11 @@ Validator and test-kit rules that shape this (CLAUDE.md):
 src/context/block.ts     measure() reads the summary breakdown and the compaction state;
                          asReading() checks the new field
 src/context/compaction.ts  pure: breakdown fields + whether /compact is offered -> Compaction;
-                           the share against it
+                           the share against it, for a reading and for the live size
 src/context/view.ts      pure: reading -> the card's lines (new; the card leaves pill.tsx)
 src/context/weather.ts   weatherFor(percent, isCompactionOff): the last band's name
-src/context/pill.tsx     draws the view's lines
+src/context/pill.tsx     draws the view's lines; measures the live size against the kept
+                         reading's compaction state
 types/index.d.ts         Compaction; Reading.compaction
 src/testkit.ts           a usage stand-in with a summary breakdown; a command list stand-in
 ```
@@ -93,6 +103,16 @@ The state is read with every reading: at the main thread's `turn.complete` with 
 
 Alternative: a `config.set` hook on `{ key: 'autoCompact' }` that re-reads at once. Rejected for this change: it catches only the `/config` toggle, and the next reading catches every cause. The proposal leaves it out of scope.
 
+### The size during a turn
+
+The live size keeps its share of the window, as the step hook takes it today. While drawing, the pill measures it against the kept reading's compaction state with the same pure share function a reading uses: `round(tokens / at * 100)`, clamped, for `auto`, and the live size's window share otherwise. The card's lines then come from the kept reading's compaction state with the live size's figures. So the step hook makes no new call, and drawing makes none either.
+
+In a first turn no reading is kept, so the live size is measured against the window and the card has no line on compaction, until the turn ends and its reading carries the compaction state. The share may then move a band, from the window's to the point's.
+
+A compaction during a turn builds its stale reading from the live size, as today, and takes the kept reading's compaction state into it, with the live size's share measured against that state. The card of the stale state then gives the line on what the share was measured against, as "Stale card" asks.
+
+Alternative: read the kept reading's compaction state in the step hook and store the share against it in the live size. Rejected: one more `$.state` read per response, and a live size whose `percent` means two things.
+
 ### The card's lines
 
 `contextCard(reading)` in `view.ts` returns the lines, in this order:
@@ -118,11 +138,11 @@ The test kit gets two stand-ins:
 - a `session.usage` stand-in that answers a call with `breakdown: 'summary'` with a breakdown whose `isAutoCompactEnabled` and `autoCompactThreshold` a test chooses;
 - a `command.list` stand-in that lists `compact` or not.
 
-Existing tests keep their stand-ins, which answer with no breakdown, so their readings have compaction null and their cards stay as they are.
+Existing tests keep their stand-ins, which answer with no breakdown, so their readings have compaction null and their cards stay as they are. The live-size tests from show-context-during-turn pass unchanged for the same reason.
 
 ## Risks / Trade-offs
 
-- [The reported `autoCompactThreshold` may not be where auto-compact actually runs: Claude Code may compare its own count, not `context.tokens`] → Probe task 1.1, run (e), compares `tokensBefore` of each auto compaction, and the last reading before it, with the threshold. Should they differ by more than a few percent, the design records the gap and the share keeps the reported point. The card says `on at 213k`, which is what Claude Code reports.
+- [The reported `autoCompactThreshold` may not be where auto-compact actually runs: Claude Code may compare its own count, not `context.tokens`] → The show-context-during-turn probe already saw it run before the point: with the last response 16% under it (81,600 against 97,000), on a 130,000-token compaction window. Probe task 1.1, run (e), compares `tokensBefore` of each auto compaction, and the last response's size before it, with the threshold, at the default window as well as a smaller one. Should they differ by more than a few percent, the design records the gap and the share keeps the reported point. The card says `on at 213k`, which is what Claude Code reports.
 - [A summary breakdown may be slow: it estimates every category] → The probe times it at each turn's end. It runs after `next(e)`, so the turn has already ended for the person. Should it take more than about 200 ms, the block reads it only when the model or the window differs from the kept reading's, and otherwise carries the kept compaction state forward. A `/config` toggle then shows after the next model switch or restart, a trade-off recorded in the design if taken.
 - [`/compact` may stay in the command list with `DISABLE_COMPACT=1`] → The `DISABLE_COMPACT` fallback above. It misses any other way compaction could be off, and those then read as `manual`: `Compact soon` and `Auto-compact is off`, which is today's look and not wrong for a person who can still free the window.
 - [`isAutoCompactEnabled` may read true with `DISABLE_COMPACT=1`] → The probe checks it. Should it, the `off` test moves ahead of step 2, run only when the threshold is absent.

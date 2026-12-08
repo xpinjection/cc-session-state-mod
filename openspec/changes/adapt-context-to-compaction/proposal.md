@@ -15,6 +15,7 @@ The context pill picks its weather from the share of the model's window in use, 
   - `Compaction is off`, and in the `Nearly full` band `Compaction is off: /clear or a new session frees the window`.
 
   The change line and the stale line follow as today.
+- During a turn, the size of each response (show-context-during-turn) is measured against what the last reading was measured against, so the weather moves toward Compact soon as the turn goes on. In a first turn, with no reading yet, it is measured against the window until the turn ends.
 - The auto-compact point and whether auto-compact and compaction are on are read with each reading and kept with it, so they follow a model switch or a settings change from the next reading. A rewind, a branch or a resume shows them as kept.
 - When Claude Code reports none of this, and for a reading kept before this change, the pill measures against the window and the card shows today's single line (`Cloudy · 37% of 266k`).
 
@@ -37,8 +38,8 @@ None.
 
 ## Impact
 
-- Code: `src/context/block.ts` reads the compaction state with each reading. `src/context/weather.ts` names the last band from it. `src/context/pill.tsx` draws the new card lines. `types/index.d.ts` adds the compaction state to `Reading`. `src/testkit.ts` gets stand-ins for the breakdown and the command list. Tests sit beside each file.
+- Code: `src/context/block.ts` reads the compaction state with each reading. `src/context/weather.ts` names the last band from it. `src/context/pill.tsx` draws the new card lines and measures the size during a turn against the kept reading's compaction state. `types/index.d.ts` adds the compaction state to `Reading`. `src/testkit.ts` gets stand-ins for the breakdown and the command list. Tests sit beside each file.
 - API: `$.session.usage({ breakdown: 'summary' })`, which Claude Code works out locally without sending a request, and `$.command.list()` to see whether `/compact` is offered. If the probe shows the list keeps `/compact` while compaction is off, the block falls back to `$.env.get('DISABLE_COMPACT')`. Both calls run in the block's hooks after the event has passed on, never while drawing. No new hook event.
 - Data: the kept reading gains the auto-compact point and the compaction state. It is still kept with the conversation and nowhere else, never read by the model, and a reading kept before reads as measured against the window.
 - Compatibility: the existing tests' usage stand-ins report no breakdown, so their pills keep today's look.
-- Risk: whether the reported point matches where auto-compact actually runs, what a summary breakdown costs per turn, and whether `/compact` leaves the command list when compaction is off are all unchecked. The first task's probe settles them, and the design gives a fallback for each.
+- Risk: the show-context-during-turn probe saw auto-compact run before the reported point, on a smaller compaction window. Where it runs at the default window, what a summary breakdown costs per turn, and whether `/compact` leaves the command list when compaction is off are unchecked. The first task's probe settles them, and the design gives a fallback for each.
