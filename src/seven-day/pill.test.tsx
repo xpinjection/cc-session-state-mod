@@ -1,13 +1,17 @@
-import { expect, mock, test } from 'claude-code/testing'
+import { expect, mock, test, type Engine } from 'claude-code/testing'
 
-import type { On } from 'claude-code'
+import type { On, SessionRateLimit } from 'claude-code'
 
 import type { SevenDayReading } from '../../types'
 import { LOOKS } from '../five-hour/bar'
 import {
   BAND,
+  INTERRUPTED,
+  TURN,
+  agents,
   cacheEngine,
   elementsOf,
+  engine,
   fiveHour,
   localTime,
   measuredWeek,
@@ -18,6 +22,7 @@ import {
   sevenDay,
   sevenDayShown,
   store,
+  type World,
 } from '../testkit'
 
 const DAY = 86_400_000
@@ -196,4 +201,167 @@ test("a refused store write leaves the pill on this session's reading", async ($
   await $.session.measure(measuredWeek(40, RESETS))
   expect(held.value('sevenDay')).toBeUndefined()
   expect((await sevenDayShown($))?.texts).toEqual(['7d', '40%'])
+})
+
+// Hidden when the account has no 7-day window: once a main-thread reply in
+// this process reported none, whatever the store holds.
+
+/** Another session's reading of the week, taken ten minutes before `MIDWEEK`. */
+const OTHERS = week(40, { at: MIDWEEK - 10 * MIN })
+
+/** Another week, from Tuesday 8 December 09:00 to Tuesday 15 December 09:00: another account's. */
+const OWN_RESETS = at(15, 9, 0)
+
+/**
+ * A session at `MIDWEEK` whose store holds `seed`: the engine stand-in, the
+ * clock, the store, each redraw the plugin asks for, and each write of the
+ * windows value with its `lasts`. `reply` raises a main-thread reply whose
+ * response reported `rateLimits`: its measurement as it arrives, then the
+ * turn's end.
+ */
+function account($: Engine, on: On, seed: Record<string, unknown> = {}) {
+  const world: World = { context: { window: 266_000 }, sessionId: 'session-1' }
+  engine(on, world)
+  agents(on)
+  const clock = mock.clock(on, { now: MIDWEEK })
+  const held = store(on, seed)
+  const redraws: number[] = []
+  on('ui.invalidate', (_, e) => {
+    if (e.event === 'ui.render') redraws.push(clock.now())
+    return { value: undefined }
+  })
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  const windows: { value: unknown; lasts: unknown }[] = []
+  on('state.set', { plugin: 'session-state', key: 'windows' }, (_, e, next) => {
+    windows.push({ value: e.value, lasts: e.lasts })
+    return next(e)
+  })
+  let turns = 0
+  const reply = async (rateLimits: SessionRateLimit[]) => {
+    world.rateLimits = rateLimits
+    await $.session.measure({ context: world.context, rateLimits, changed: ['rateLimits'] })
+    turns += 1
+    await $.turn.complete({ ...TURN, turnId: `turn-${turns}` })
+  }
+  /** Draws the band, as the app does when it shows it, and lets the look it sets at once run. */
+  const start = async () => {
+    await sevenDayShown($)
+    await clock.settle()
+  }
+  return { world, clock, held, redraws, windows, reply, start }
+}
+
+test("on an API key the pill hides after the first reply, writing nothing to the store, which keeps the other session's reading", async ($, on) => {
+  const session = account($, on, { sevenDay: OTHERS })
+  await session.start()
+  expect((await sevenDayShown($))?.texts).toEqual(['7d', '40%'])
+
+  await session.reply([])
+
+  expect(await sevenDayShown($)).toBeNull()
+  expect(session.held.writes.filter(write => write.key === 'sevenDay')).toEqual([])
+  // What the other session reads, and shows, stays as it stored it.
+  expect(session.held.value('sevenDay')).toEqual(OTHERS)
+})
+
+test('before the first response the pill shows the stored reading at once', async ($, on) => {
+  const session = account($, on, { sevenDay: OTHERS })
+  await session.start()
+
+  expect((await sevenDayShown($))?.texts).toEqual(['7d', '40%'])
+  expect(session.windows).toEqual([])
+})
+
+test('a malformed windows value counts as none: the pill shows the stored reading', async ($, on) => {
+  const session = account($, on, { sevenDay: OTHERS })
+  const values: unknown[] = [{ fiveHour: true, sevenDay: 0 }, { fiveHour: false }, 'none']
+  let index = 0
+  on('state.get', { plugin: 'session-state', key: 'windows' }, () => ({ value: { value: values[index] as never, version: 1 } }))
+  await session.start()
+
+  for (index = 0; index < values.length; index += 1) expect((await sevenDayShown($))?.texts).toEqual(['7d', '40%'])
+})
+
+test('with the weekly limit alone the 7-day pill shows its reading, and the 5-hour pill hides', async ($, on) => {
+  const session = account($, on, { fiveHour: fiveHour({ percentUsed: 37, resetsAt: MIDWEEK + 2 * HOUR, at: MIDWEEK - MIN }) })
+  await session.start()
+
+  await session.reply(measuredWeek(12, RESETS).rateLimits)
+
+  expect((await sevenDayShown($))?.texts).toEqual(['7d', '12%'])
+  expect(await pillKeys($)).toEqual(['seven-day'])
+})
+
+test('once a later reply reports the window again, the pill shows its reading', async ($, on) => {
+  const session = account($, on, { sevenDay: OTHERS })
+  await session.start()
+  await session.reply([])
+  expect(await sevenDayShown($)).toBeNull()
+
+  // Signed in to a subscription: its own week.
+  await session.reply(measuredWeek(12, OWN_RESETS).rateLimits)
+
+  expect((await sevenDayShown($))?.texts).toEqual(['7d', '12%'])
+})
+
+test('a new process starts with nothing held: the pill shows the stored reading until its first reply', async ($, on) => {
+  // Each test is a process of its own. The engine brings back only values
+  // kept with `lasts`, and the windows value never is: a resume, a rewind, a
+  // branch or a restart starts as this process does.
+  const session = account($, on, { sevenDay: OTHERS })
+  await session.start()
+  expect((await sevenDayShown($))?.texts).toEqual(['7d', '40%'])
+
+  await session.reply([])
+  expect(await sevenDayShown($)).toBeNull()
+  expect(session.windows).toEqual([{ value: { fiveHour: false, sevenDay: false }, lasts: undefined }])
+})
+
+test("a turn with no reply, or a subagent's, changes nothing about whether the pill hides", async ($, on) => {
+  const session = account($, on, { sevenDay: OTHERS })
+  await session.start()
+
+  await session.reply([])
+  session.world.rateLimits = measuredWeek(12, OWN_RESETS).rateLimits
+  await $.turn.complete(INTERRUPTED)
+  await $.turn.complete({ ...TURN, turnId: 'turn-a1', agentId: 'a1' })
+  expect(await sevenDayShown($)).toBeNull()
+
+  await session.reply(measuredWeek(12, OWN_RESETS).rateLimits)
+  session.world.rateLimits = []
+  await $.turn.complete(INTERRUPTED)
+  await $.turn.complete({ ...TURN, turnId: 'turn-a2', agentId: 'a2' })
+  expect((await sevenDayShown($))?.texts).toEqual(['7d', '12%'])
+})
+
+test('a session without the window stays hidden when another session reads the window, and looks at the store no more', async ($, on) => {
+  const session = account($, on, { sevenDay: OTHERS })
+  await session.start()
+  await session.reply([])
+  expect(await sevenDayShown($)).toBeNull()
+  const reads = session.held.reads.length
+  const redraws = session.redraws.length
+
+  // Another session reads 65% of the same week.
+  session.held.put('sevenDay', week(65, { at: MIDWEEK + MIN }))
+  await session.clock.advance(10 * MIN)
+
+  expect(await sevenDayShown($)).toBeNull()
+  expect(session.held.reads.slice(reads).filter(read => read === 'sevenDay')).toEqual([])
+  expect(session.redraws.slice(redraws)).toEqual([])
+})
+
+test('a pill hidden with no reading stops looking at the store once a reply reports no window', async ($, on) => {
+  const session = account($, on)
+  await session.start()
+  // With nothing stored, the pill looks once a minute.
+  await session.clock.advance(MIN)
+  expect(session.held.reads.filter(key => key === 'sevenDay').length).toBe(2)
+
+  await session.reply([])
+  expect(await sevenDayShown($)).toBeNull()
+  const reads = session.held.reads.length
+  await session.clock.advance(10 * MIN)
+
+  expect(session.held.reads.slice(reads).filter(read => read === 'sevenDay')).toEqual([])
 })

@@ -9,12 +9,15 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import {
   BAND,
+  TURN,
   cache,
   cacheEngine,
   cacheShown,
+  engine,
   fiveHourOnly,
   forks,
   launchRow,
+  limitsOf,
   listedAgent,
   measured,
   notificationRow,
@@ -25,6 +28,7 @@ import {
   subagentsShown,
   textRow,
   type CacheWorld,
+  type World,
 } from './testkit'
 
 const HOUR = 3_600_000
@@ -233,4 +237,26 @@ test('the fork stand-in gives an empty reply and nothing to fork as Claude Code 
   await clock.set(50 * 60_000)
   expect(fork.calls).toHaveLength(2)
   expect((await cacheShown($))?.card.at(-1)).toBe('Warming stopped: nothing to fork until the turn ends')
+})
+
+// The engine stand-in's rate limits, driven by the windows hook's own read of
+// Claude Code's usage after each main-thread reply.
+
+test('the engine stand-in reports the rate limits its world holds, none when not given', async ($, on) => {
+  const world: World = { context: { tokens: 48_000, window: 266_000 }, sessionId: 'session-1' }
+  engine(on, world)
+  const values: unknown[] = []
+  on('state.set', { plugin: 'session-state', key: 'windows' }, (_, e, next) => {
+    values.push(e.value)
+    return next(e)
+  })
+
+  await $.turn.complete(TURN)
+  world.rateLimits = limitsOf('five_hour', 'seven_day', 'spend_limit')
+  await $.turn.complete({ ...TURN, turnId: 'turn-2' })
+
+  expect(values).toEqual([
+    { fiveHour: false, sevenDay: false },
+    { fiveHour: true, sevenDay: true },
+  ])
 })

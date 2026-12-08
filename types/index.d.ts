@@ -180,6 +180,19 @@ export type FiveHourReading = LimitReading
  */
 export type SevenDayReading = LimitReading
 
+/**
+ * Which of the subscription windows the running process's latest main-thread
+ * reply reported, held as a session value without `lasts`: it describes the
+ * account of the running process, which a rewind, a branch, a resume or a
+ * restart starts afresh. Null until that process's first reply.
+ */
+export type ReportedWindows = {
+  /** True when the reply reported a 5-hour window. */
+  fiveHour: boolean
+  /** True when the reply reported a 7-day window. */
+  sevenDay: boolean
+}
+
 /** How a subagent's run ended. */
 export type SubagentEnd = 'completed' | 'failed' | 'stopped'
 
@@ -237,6 +250,7 @@ declare module 'claude-code' {
       warming: Warming | null
       fiveHour: FiveHourReading | null
       sevenDay: SevenDayReading | null
+      windows: ReportedWindows | null
       subagents: Subagents | null
     }
   }

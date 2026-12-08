@@ -1,6 +1,7 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
+import type { ReportedWindows } from '../types'
 import { drawPill } from './band'
 import {
   BAND,
@@ -170,6 +171,42 @@ test("a block that cannot work out its pill leaves out only its own: the others 
   on('state.get', { plugin: 'session-state', key: 'sevenDay' }, () => ({ value: { value: sevenDay({ at: DAY }), version: 1 } }))
 
   expect(await pillKeys($)).toEqual(['context', 'seven-day'])
+})
+
+/**
+ * Every block but the subagents block has something to show: a context
+ * reading, both limit readings and a warm prompt cache; `windows` says which
+ * windows the session's latest reply reported.
+ */
+function everyPill(on: On, windows: ReportedWindows) {
+  mock.clock(on, { now: DAY })
+  on('ui.invalidate', () => ({ value: undefined }))
+  store(on)
+  cacheEngine(on, { promptCache: promptCache({ expiresAt: DAY + 40 * MIN }), model: 'claude-opus-5-5', sessionId: 'session-1' })
+  on('state.get', { plugin: 'session-state', key: 'reading' }, () => ({ value: { value: reading(), version: 1 } }))
+  on('state.get', { plugin: 'session-state', key: 'fiveHour' }, () => ({
+    value: { value: fiveHour({ at: DAY, resetsAt: DAY + HOUR }), version: 1 },
+  }))
+  on('state.get', { plugin: 'session-state', key: 'sevenDay' }, () => ({ value: { value: sevenDay({ at: DAY }), version: 1 } }))
+  on('state.get', { plugin: 'session-state', key: 'windows' }, () => ({ value: { value: windows, version: 1 } }))
+}
+
+test('with both windows reported, both limit pills are drawn between the context and cache pills', async ($, on) => {
+  everyPill(on, { fiveHour: true, sevenDay: true })
+
+  expect(await pillKeys($)).toEqual(['context', 'five-hour', 'seven-day', 'cache'])
+})
+
+test('with no 5-hour window reported, the 7-day pill is drawn right after the context pill', async ($, on) => {
+  everyPill(on, { fiveHour: false, sevenDay: true })
+
+  expect(await pillKeys($)).toEqual(['context', 'seven-day', 'cache'])
+})
+
+test('with neither window reported, the cache pill is drawn right after the context pill', async ($, on) => {
+  everyPill(on, { fiveHour: false, sevenDay: false })
+
+  expect(await pillKeys($)).toEqual(['context', 'cache'])
 })
 
 test('when no block can work out its pill, the band leaves the area above the prompt to Claude Code', async ($, on) => {

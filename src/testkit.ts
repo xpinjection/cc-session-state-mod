@@ -9,6 +9,7 @@ import type {
   SessionMeasureInput,
   SessionMessage,
   SessionPromptCache,
+  SessionRateLimit,
   UsageUnit,
 } from 'claude-code'
 import { mock, type Engine, type MockClock } from 'claude-code/testing'
@@ -81,15 +82,17 @@ export type World = {
   sessionId: string
   /** The prompt cache's figures; none when not given. */
   promptCache?: SessionPromptCache
+  /** The rate limits the last response reported; none when not given, as off a subscription or before the first response. */
+  rateLimits?: SessionRateLimit[]
 }
 
 /**
- * Stands for the engine beneath the plugin: the session's id and context
- * figures from `world`, and the events' own results.
+ * Stands for the engine beneath the plugin: the session's id, context
+ * figures and rate limits from `world`, and the events' own results.
  */
 export function engine(on: On, world: World) {
   on('session.usage', () => ({
-    value: { startedAt: 0, context: world.context, rateLimits: [], promptCache: world.promptCache },
+    value: { startedAt: 0, context: world.context, rateLimits: world.rateLimits ?? [], promptCache: world.promptCache },
   }))
   on('session.id', () => ({ value: world.sessionId }))
   on('session.model', () => ({ value: 'claude-opus-5-5' }))
@@ -443,6 +446,8 @@ export type StoreStandIn = {
   beforeWrite: (() => void) | undefined
   /** Every write the plugin asked for, landed or not, in order. */
   writes: { key: string; value: unknown; ifVersion?: number; isSet: boolean }[]
+  /** The key of every read the plugin asked for, answered or not, in order. */
+  reads: string[]
 }
 
 /**
@@ -465,9 +470,11 @@ export function store(on: On, seed: Readonly<Record<string, unknown>> = {}): Sto
     isWriteRefused: false,
     beforeWrite: undefined,
     writes: [],
+    reads: [],
   }
 
   on('store.get', (_, e) => {
+    held.reads.push(e.key)
     if (held.isReadRefused) return { deny: 'the store cannot be read' }
     const entry = entries.get(e.key)
     const value = asJson(entry?.value)
@@ -533,6 +540,14 @@ export function measuredWeek(percentUsed: number, resetsAt: number, changed: Usa
     rateLimits: [{ kind: 'seven_day', percentUsed, resetsAt: new Date(resetsAt).toISOString() }],
     changed,
   }
+}
+
+/**
+ * Rate limits as a response reports them: one window of each of `kinds`
+ * (`five_hour`, `seven_day`, or any other), 10% used, resetting an hour on.
+ */
+export function limitsOf(...kinds: string[]): SessionRateLimit[] {
+  return kinds.map(kind => ({ kind, percentUsed: 10, resetsAt: new Date(3_600_000).toISOString() }))
 }
 
 /** What the 5-hour pill shows on the desktop app, or null when it is hidden. */

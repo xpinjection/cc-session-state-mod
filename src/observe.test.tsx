@@ -7,6 +7,7 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import {
   BAND,
+  INTERRUPTED,
   START,
   SUMMARY,
   TURN,
@@ -17,6 +18,7 @@ import {
   fiveHour,
   forks,
   launchRow,
+  limitsOf,
   listedAgent,
   measured,
   measuredWeek,
@@ -67,6 +69,32 @@ test('turn.complete passes on unchanged, on the main thread and a subagent', asy
   expect(await $.turn.complete(TURN)).toEqual({ text: 'engine: Done.' })
   expect(await $.turn.complete(subagent)).toEqual({ text: 'engine: Done.' })
   expect(heard).toEqual([TURN, subagent])
+})
+
+test("a main-thread turn.complete passes on unchanged, Claude Code's usage reporting both windows, none, or rejecting", async ($, on) => {
+  const usage = { rateLimits: limitsOf('five_hour', 'seven_day'), isRefused: false }
+  on('session.usage', () =>
+    usage.isRefused
+      ? { deny: 'not now' }
+      : { value: { startedAt: 0, context: { tokens: 98_420, window: 266_000, percent: 37 }, rateLimits: usage.rateLimits } },
+  )
+  on('session.id', () => ({ value: 'session-1' }))
+  const heard: unknown[] = []
+  on('turn.complete', (_, e) => {
+    heard.push(e)
+    return { text: `engine: ${e.answer}` }
+  })
+
+  const both = TURN
+  const none = { ...TURN, turnId: 'turn-3' }
+  const refused = { ...TURN, turnId: 'turn-4', reason: 'error' } as const
+  expect(await $.turn.complete(both)).toEqual({ text: 'engine: Done.' })
+  usage.rateLimits = []
+  expect(await $.turn.complete(none)).toEqual({ text: 'engine: Done.' })
+  expect(await $.turn.complete(INTERRUPTED)).toEqual({ text: 'engine: ' })
+  usage.isRefused = true
+  expect(await $.turn.complete(refused)).toEqual({ text: 'engine: Done.' })
+  expect(heard).toEqual([both, none, INTERRUPTED, refused])
 })
 
 test('session.compact passes on unchanged, whatever it compacts', async ($, on) => {
@@ -324,7 +352,7 @@ test("an event that leads the mod to write its own values waits for those writes
   world.context = { tokens: 53_300, window: 266_000 }
   expect(await raised(TURN, () => $.turn.complete(TURN))).toEqual({
     result: { text: 'engine: Done.' },
-    wrote: ['liveSize', 'reading'],
+    wrote: ['liveSize', 'reading', 'windows'],
     stored: [],
   })
   expect(await raised(measurement, () => $.session.measure(measurement))).toEqual({
@@ -471,6 +499,10 @@ test('over a whole session the mod sends nothing, stores only the 5-hour and 7-d
   const live = written.filter(write => write.key === 'liveSize')
   expect(live.length).toBeGreaterThan(0)
   expect(live.every(write => write.lasts === undefined)).toBe(true)
+  // So were the windows the replies reported: they describe the running process's account.
+  const windows = written.filter(write => write.key === 'windows')
+  expect(windows.length).toBeGreaterThan(0)
+  expect(windows.every(write => write.lasts === undefined)).toBe(true)
   expect([...new Set(written.filter(write => write.lasts === 'transcript').map(write => write.key))].sort()).toEqual(['cache', 'reading'])
 })
 

@@ -6,11 +6,20 @@ import type { EngineInterface } from 'claude-code'
 import type { DesktopUi, Pill } from '../band'
 import { LOOKS } from '../five-hour/bar'
 import { TEXT_COLOR } from '../five-hour/pill'
+import { reportedWindows } from '../five-hour/windows'
 import { armLook, hasLookedAtStore, heldSevenDay } from './block'
 import { nextLook, sevenDayView } from './view'
 
-/** The seven-day block's pill, or null while it is hidden. */
+/**
+ * The seven-day block's pill, or null while it is hidden. Hidden too, with no
+ * look at the store, once this process's latest reply reported no 7-day
+ * window: the stored reading is another account's.
+ */
 export async function sevenDayPill($: EngineInterface, ui: DesktopUi): Promise<Pill | null> {
+  if ((await reportedWindows($))?.sevenDay === false) {
+    armLook($, null)
+    return null
+  }
   const reading = await heldSevenDay($)
   if (reading === null) {
     // No time read: with no reading the delay does not depend on it.

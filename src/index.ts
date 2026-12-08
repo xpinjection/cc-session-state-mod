@@ -4,6 +4,7 @@ import { registerBand } from './band'
 import { registerCacheBlock } from './cache/block'
 import { registerContextBlock } from './context/block'
 import { registerFiveHourBlock } from './five-hour/block'
+import { registerWindows } from './five-hour/windows'
 import { registerSevenDayBlock } from './seven-day/block'
 import { registerSubagentsBlock } from './subagents/block'
 
@@ -12,6 +13,7 @@ export const register: Register = on => {
   registerCacheBlock(on)
   registerFiveHourBlock(on)
   registerSevenDayBlock(on)
+  registerWindows(on)
   registerSubagentsBlock(on)
   registerBand(on)
 }
