@@ -8,11 +8,14 @@ import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
 import {
+  AUTO_COMPACT_OFF,
   BAND,
   TURN,
+  autoCompactOn,
   cache,
   cacheEngine,
   cacheShown,
+  commands,
   engine,
   fiveHourOnly,
   forks,
@@ -259,4 +262,50 @@ test('the engine stand-in reports the rate limits its world holds, none when not
     { fiveHour: false, sevenDay: false },
     { fiveHour: true, sevenDay: true },
   ])
+})
+
+// The breakdown and command list stand-ins (adapt-context-to-compaction),
+// driven by the context block's own reads at each main-thread turn's end.
+
+/** Records the compaction state of each reading the context block keeps; null when none is known. */
+function keptCompaction(on: On) {
+  const states: unknown[] = []
+  on('state.set', { plugin: 'session-state', key: 'reading' }, (_, e, next) => {
+    states.push(e.value?.compaction ?? null)
+    return next(e)
+  })
+  return states
+}
+
+test('the engine stand-in gives a summary breakdown when its world has one, the plain answer without, and rejects on its switch', async ($, on) => {
+  const world: World = { context: { tokens: 130_000, window: 266_000 }, sessionId: 'session-1', usageCalls: [] }
+  engine(on, world)
+  commands(on)
+  const states = keptCompaction(on)
+
+  await $.turn.complete(TURN)
+  world.compaction = autoCompactOn(213_000)
+  await $.turn.complete({ ...TURN, turnId: 'turn-2' })
+  world.isSummaryRefused = true
+  await $.turn.complete({ ...TURN, turnId: 'turn-3' })
+
+  expect(states).toEqual([null, { mode: 'auto', at: 213_000 }, null])
+  expect(world.usageCalls).toContain('summary')
+  expect(world.usageCalls).toContain(null)
+})
+
+test('the command list stand-in lists /compact or not, rejects on its switch, and counts the calls', async ($, on) => {
+  const world: World = { context: { tokens: 130_000, window: 266_000 }, sessionId: 'session-1', compaction: AUTO_COMPACT_OFF }
+  engine(on, world)
+  const list = commands(on)
+  const states = keptCompaction(on)
+
+  await $.turn.complete(TURN)
+  list.hasCompact = false
+  await $.turn.complete({ ...TURN, turnId: 'turn-2' })
+  list.isRefused = true
+  await $.turn.complete({ ...TURN, turnId: 'turn-3' })
+
+  expect(states).toEqual([{ mode: 'manual' }, { mode: 'off' }, { mode: 'manual' }])
+  expect(list.calls).toBe(3)
 })

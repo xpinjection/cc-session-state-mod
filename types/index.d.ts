@@ -2,6 +2,13 @@
 // the validator refuses imports here.
 
 /**
+ * What the context share was measured against, as Claude Code reported it
+ * with the reading: auto-compact on at `at` tokens, auto-compact off with
+ * `/compact` offered, or compaction off altogether.
+ */
+export type Compaction = { mode: 'auto'; at: number } | { mode: 'manual' } | { mode: 'off' }
+
+/**
  * The context block's latest reading of the main conversation's context,
  * kept with the conversation (`lasts: "transcript"`).
  */
@@ -10,8 +17,16 @@ export type Reading = {
   tokens: number
   /** The model's context window in tokens. */
   window: number
-  /** The share of the window in use, a whole percentage. */
+  /**
+   * The share in use, a whole percentage: of the auto-compact point while
+   * `compaction` says auto-compact is on, else of the window.
+   */
   percent: number
+  /**
+   * What the share was measured against; absent (a reading kept before it
+   * was read) or null when not known, and the share is then the window's.
+   */
+  compaction?: Compaction | null
   /** The change since the last turn's reading; null when there is none to show. */
   change: number | null
   /** True while the size is known to be out of date (after a compaction). */

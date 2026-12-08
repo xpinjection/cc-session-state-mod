@@ -3,8 +3,10 @@
 import type {
   AgentInfo,
   AgentSpawnInput,
+  CommandInfo,
   ModelForkRequest,
   On,
+  SessionContextBreakdown,
   SessionContextUsage,
   SessionMeasureInput,
   SessionMessage,
@@ -84,16 +86,60 @@ export type World = {
   promptCache?: SessionPromptCache
   /** The rate limits the last response reported; none when not given, as off a subscription or before the first response. */
   rateLimits?: SessionRateLimit[]
+  /**
+   * What a summary breakdown (`$.session.usage({ breakdown: 'summary' })`)
+   * reports about compaction; none when not given, as with no session bound,
+   * and a call with a breakdown then answers as the plain call does.
+   */
+  compaction?: { isAutoCompactEnabled: boolean; autoCompactThreshold?: number }
+  /** While true, a call with a breakdown rejects; the plain call still answers. */
+  isSummaryRefused?: boolean
+  /** When given, each `$.session.usage` call's `breakdown` is added to it, null for a plain call, by every block. */
+  usageCalls?: (string | null)[]
+}
+
+/**
+ * A summary breakdown as Claude Code gives one, its compaction fields from
+ * `world` and the rest as a session with nothing itemized.
+ */
+function summaryBreakdown(world: World, compaction: NonNullable<World['compaction']>): SessionContextBreakdown {
+  const window = world.context.window
+  const tokens = world.context.tokens ?? 0
+  return {
+    categories: [],
+    totalTokens: tokens,
+    maxTokens: window,
+    rawMaxTokens: window,
+    autocompactSource: 'model-default',
+    percentage: Math.round((tokens / window) * 100),
+    gridRows: [],
+    model: 'claude-opus-5-5',
+    memoryFiles: [],
+    mcpTools: [],
+    agents: [],
+    isAutoCompactEnabled: compaction.isAutoCompactEnabled,
+    ...(compaction.autoCompactThreshold === undefined ? {} : { autoCompactThreshold: compaction.autoCompactThreshold }),
+    apiUsage: null,
+  }
 }
 
 /**
  * Stands for the engine beneath the plugin: the session's id, context
- * figures and rate limits from `world`, and the events' own results.
+ * figures and rate limits from `world`, a summary breakdown when the call
+ * asks for one and `world` gives its compaction fields, and the events' own
+ * results.
  */
 export function engine(on: On, world: World) {
-  on('session.usage', () => ({
-    value: { startedAt: 0, context: world.context, rateLimits: world.rateLimits ?? [], promptCache: world.promptCache },
-  }))
+  on('session.usage', (_, e) => {
+    const isSummary = e?.breakdown !== undefined
+    world.usageCalls?.push(e?.breakdown ?? null)
+    if (isSummary && world.isSummaryRefused === true) return { deny: 'the breakdown cannot be worked out' }
+    const context =
+      isSummary && world.compaction !== undefined
+        ? { ...world.context, breakdown: summaryBreakdown(world, world.compaction) }
+        : world.context
+    return { value: { startedAt: 0, context, rateLimits: world.rateLimits ?? [], promptCache: world.promptCache } }
+  })
   on('session.id', () => ({ value: world.sessionId }))
   on('session.model', () => ({ value: 'claude-opus-5-5' }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -109,6 +155,38 @@ export function kept(on: On, value: unknown) {
   on('session.id', () => ({ value: 'session-1' }))
   quiet(on)
 }
+
+/** What `$.command.list()` answers beneath the plugin, changed by the test between events. */
+export type CommandsStandIn = {
+  /** Whether `/compact` is listed: Claude Code takes it out while compaction is off altogether. */
+  hasCompact: boolean
+  /** While true, `$.command.list()` rejects. */
+  isRefused: boolean
+  /** How many times the plugin asked for the list. */
+  calls: number
+}
+
+/**
+ * Stands for the engine's `$.command.list()` beneath the plugin: `/model`,
+ * and `/compact` while `hasCompact`; a switch makes it reject.
+ */
+export function commands(on: On, hasCompact = true): CommandsStandIn {
+  const held: CommandsStandIn = { hasCompact, isRefused: false, calls: 0 }
+  const compact: CommandInfo = { name: 'compact', description: 'Clear the conversation but keep a summary', source: 'builtin' }
+  const model: CommandInfo = { name: 'model', description: 'Set the model', source: 'builtin' }
+  on('command.list', () => {
+    held.calls += 1
+    if (held.isRefused) return { deny: 'the commands cannot be listed' }
+    return { value: held.hasCompact ? [compact, model] : [model] }
+  })
+  return held
+}
+
+/** A summary breakdown's compaction fields: auto-compact on at `at` tokens. */
+export const autoCompactOn = (at: number) => ({ isAutoCompactEnabled: true, autoCompactThreshold: at })
+
+/** A summary breakdown's compaction fields: auto-compact off, with no point. */
+export const AUTO_COMPACT_OFF = { isAutoCompactEnabled: false } as const
 
 /** A well-formed reading, as the block keeps one. */
 export function reading(fields: Partial<Reading> = {}): Reading {

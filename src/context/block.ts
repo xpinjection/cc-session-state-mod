@@ -3,7 +3,8 @@
 // both right through turns, compactions and restores.
 import type { EngineInterface, ModelUsage, On } from 'claude-code'
 
-import type { LiveSize, Reading } from '../../types'
+import type { Compaction, LiveSize, Reading } from '../../types'
+import { asCompaction, compactionFrom, shareAgainst, wholeShare, type CompactionFields } from './compaction'
 
 const READING = { plugin: 'session-state', key: 'reading' } as const
 const LIVE_SIZE = { plugin: 'session-state', key: 'liveSize' } as const
@@ -17,17 +18,16 @@ const isCount = (value: unknown): value is number =>
 const isId = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && value.length <= MAX_ID
 
-/** A share of the window as a whole percentage, 0 to 100, as Claude Code rounds its `percent`. */
-const wholeShare = (share: number) => Math.min(100, Math.max(0, Math.round(share)))
-
 /**
  * A reading as kept, or null when the value is not one: the transcript can be
  * read and edited by the model's tools or anyone with the file, so a restored
- * value is input, checked before use.
+ * value is input, checked before use. A compaction state that is missing or
+ * null is not known, and the reading comes back without one; any other that
+ * is not a state refuses the whole reading.
  */
 export function asReading(value: unknown): Reading | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
-  const { tokens, window, percent, change, stale, sessionId } = value as Record<string, unknown>
+  const { tokens, window, percent, change, stale, sessionId, compaction } = value as Record<string, unknown>
   const isWellFormed =
     isCount(tokens) &&
     isCount(window) &&
@@ -37,7 +37,22 @@ export function asReading(value: unknown): Reading | null {
     (change === null || (typeof change === 'number' && Number.isSafeInteger(change))) &&
     typeof stale === 'boolean' &&
     isId(sessionId)
-  return isWellFormed ? { tokens, window, percent, change, stale, sessionId } : null
+  if (!isWellFormed) return null
+  const reading: Reading = { tokens, window, percent, change, stale, sessionId }
+  if (compaction === undefined || compaction === null) return reading
+  const state = asCompaction(compaction)
+  return state === null ? null : { ...reading, compaction: state }
+}
+
+/** What a reading's share was measured against; null when not known. */
+export function compactionOf(reading: Reading | null): Compaction | null {
+  return reading?.compaction ?? null
+}
+
+/** `reading` with `compaction` kept when known and left out when not, as every kept reading holds it. */
+function withCompaction(reading: Reading, compaction: Compaction | null): Reading {
+  const { compaction: _dropped, ...rest } = reading
+  return compaction === null ? rest : { ...rest, compaction }
 }
 
 /**
@@ -140,27 +155,67 @@ async function dropLiveSize($: EngineInterface) {
 }
 
 /**
- * A fresh reading of the context as Claude Code reports it, with its change
- * from the reading it replaces; null while Claude Code reports no size.
+ * Whether `/compact` is offered now; null when the list cannot be read.
+ * Claude Code takes it out of the list while compaction is off altogether.
  */
-async function measure($: EngineInterface, previous: Reading | null): Promise<Reading | null> {
-  const { context } = await $.session.usage()
+async function isCompactOffered($: EngineInterface): Promise<boolean | null> {
+  try {
+    return (await $.command.list()).some(command => command.name === 'compact')
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The compaction state from the breakdown's fields, asking for the command
+ * list only while auto-compact is off; null with no breakdown.
+ */
+async function compactionNow($: EngineInterface, fields: CompactionFields | undefined): Promise<Compaction | null> {
+  if (fields === undefined) return null
+  const auto = compactionFrom(fields, null)
+  return auto?.mode === 'auto' ? auto : compactionFrom(fields, await isCompactOffered($))
+}
+
+/**
+ * A fresh reading of the context as Claude Code reports it, with its change
+ * from the reading it replaces; null while Claude Code reports no size. With
+ * `withState`, one summary call gives the figures and the compaction state
+ * (the plain call is tried once should it reject); without, the plain call
+ * alone, and the state is not known.
+ */
+async function measure($: EngineInterface, previous: Reading | null, withState: boolean): Promise<Reading | null> {
+  let usage
+  if (withState) {
+    try {
+      usage = await $.session.usage({ breakdown: 'summary' })
+    } catch {
+      usage = await $.session.usage()
+    }
+  } else {
+    usage = await $.session.usage()
+  }
+  const { context } = usage
   if (context.tokens === undefined || !(context.window > 0)) return null
   const tokens = Math.round(context.tokens)
   const window = Math.round(context.window)
-  const percent = wholeShare(context.percent ?? (tokens / window) * 100)
+  const compaction = withState ? await compactionNow($, context.breakdown) : null
+  const percent = shareAgainst(tokens, wholeShare(context.percent ?? (tokens / window) * 100), compaction)
   const change = previous === null || previous.stale ? null : tokens - previous.tokens
-  return { tokens, window, percent, change, stale: false, sessionId: await $.session.id() }
+  const reading: Reading = { tokens, window, percent, change, stale: false, sessionId: await $.session.id() }
+  return withCompaction(reading, compaction)
 }
 
 export function registerContextBlock(on: On) {
   // A first reading when nothing is kept: a conversation from before the mod,
   // a rewind to a point with no reading, a reload with nothing kept yet. With
-  // no size reported (a new session, a clear), nothing is shown yet.
+  // no size reported (a new session, a clear), nothing is shown yet. It keeps
+  // no compaction state: before a new process's first request the point
+  // Claude Code reports can still change, so the share is the window's until
+  // the next turn's reading.
   on('session.start', async ($, e, next) => {
     const result = await next(e)
     if ((await currentReading($)) === null) {
-      const first = await measure($, null)
+      const first = await measure($, null, false)
       if (first !== null) await keepReading($, first)
     }
     return result
@@ -192,7 +247,7 @@ export function registerContextBlock(on: On) {
     const result = await next(e)
     if (e.agentId !== undefined) return result
     if (e.usage !== undefined) {
-      const reading = await measure($, await currentReading($))
+      const reading = await measure($, await currentReading($), true)
       if (reading !== null) await keepReading($, reading)
     }
     await dropLiveSize($)
@@ -201,19 +256,22 @@ export function registerContextBlock(on: On) {
 
   // Claude Code reports the size after a compaction only with the next
   // response, so the last size shown dims until then: the turn's latest
-  // response's when one is held, else the kept reading's.
+  // response's when one is held, else the kept reading's. Either keeps what
+  // the kept reading's share was measured against.
   on('session.compact', async ($, e, next) => {
     const result = await next(e)
     if (e.agentId !== undefined || e.trigger === 'precompute' || result.skip !== undefined) {
       return result
     }
     const live = await currentLiveSize($)
+    const last = await currentReading($)
     if (live !== null) {
-      const { tokens, window, percent, sessionId } = live
-      await keepReading($, { tokens, window, percent, change: null, stale: true, sessionId })
-    } else {
-      const last = await currentReading($)
-      if (last !== null && !last.stale) await keepReading($, { ...last, change: null, stale: true })
+      const { tokens, window, sessionId } = live
+      const compaction = compactionOf(last)
+      const percent = shareAgainst(tokens, live.percent, compaction)
+      await keepReading($, withCompaction({ tokens, window, percent, change: null, stale: true, sessionId }, compaction))
+    } else if (last !== null && !last.stale) {
+      await keepReading($, { ...last, change: null, stale: true })
     }
     await dropLiveSize($)
     return result

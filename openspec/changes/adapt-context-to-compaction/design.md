@@ -192,3 +192,8 @@ Cost and timing:
 - A summary breakdown took 9 to 75 ms in the CLI processes (contexts up to 115k tokens) and 105 to 131 ms in the desktop sessions holding 251k to 377k tokens. `$.command.list()` took 1 to 6 ms.
 - A breakdown came at every `session.start`, before any response and with no `context.tokens`.
 - A call made after the process had ended found no session bound: the summary call answered with no breakdown, and `$.command.list()` rejected.
+
+From the task 5.2 walk-through in the desktop app (Claude Code 2.1.335), 8 December 2026, with `autoCompactEnabled` turned on and then `DISABLE_COMPACT=1` added in `~/.claude/settings.json`, both reaching every open session at once. The person reported every step matching the spec, and the auto-compaction check was done in a separate session.
+
+- The desktop sessions reported the model's default point, 967,000 (`rawMaxTokens` 1,000,000), after their replies too, where the CLI processes above moved to 367,000. So the 400,000-token compaction window came from an experiment the CLI processes were in, not the desktop app.
+- With `DISABLE_COMPACT=1` added while a session was running, its next reading had `isAutoCompactEnabled: false` but still found `compact` in `$.command.list()`. So it kept `manual` and the card read `Auto-compact is off`. A session started after the variable read `Compaction is off`. Whether `/compact` still runs in such a session was not checked. The person chose to record this rather than change the block.

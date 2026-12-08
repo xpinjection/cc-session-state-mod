@@ -2,7 +2,24 @@ import { expect, mock, test, type Engine } from 'claude-code/testing'
 
 import type { On } from 'claude-code'
 
-import { BAND, START, SUMMARY, TURN, elementsOf, engine, kept, reading, requests, restored, shown, type RequestAt, type World } from '../testkit'
+import {
+  BAND,
+  START,
+  SUMMARY,
+  TURN,
+  autoCompactOn,
+  commands,
+  elementsOf,
+  engine,
+  kept,
+  reading,
+  requests,
+  restored,
+  shown,
+  type Drawn,
+  type RequestAt,
+  type World,
+} from '../testkit'
 import { restoredReading } from './block'
 
 test('the card gives the weather, the share of the window and the turn change', async ($, on) => {
@@ -182,4 +199,76 @@ test("a subagent's response during a turn leaves the pill as it was", async ($, 
   await respond(120_000, { agentId: 'agent-1', turnId: 'turn-a1' })
 
   expect(await shown($)).toMatchObject({ size: '53.3k', change: '+5.3k', isDim: false })
+})
+
+// ---- The card's lines and the share during a turn (adapt-context-to-compaction)
+
+const AUTO = { mode: 'auto', at: 213_000 } as const
+
+/** The context pill's card lines on the desktop app, each with whether it is dim, and its icon's `alt`. */
+async function cardLines($: Engine) {
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const tree = await ui.drawn()
+  await ui.unmount()
+  const [pill] = elementsOf(tree, el => el.props?.key === 'context')
+  const [card] = elementsOf(pill, el => el.props?.position === 'absolute')
+  const [icon] = elementsOf(pill, el => el.type === 'Svg')
+  const text = (el: Drawn) => (el.children ?? []).filter(child => typeof child === 'string').join('')
+  return {
+    alt: icon?.props?.alt,
+    lines: elementsOf(card, el => el.type === 'Text').map(el => ({ text: text(el), isDim: el.props?.dimColor === true })),
+  }
+}
+
+test('the card draws its lines in order, every line after the first dim, and the icon names the first', async ($, on) => {
+  kept(on, reading({ tokens: 98_300, percent: 46, change: 5_300, compaction: AUTO }))
+
+  expect(await cardLines($)).toEqual({
+    alt: 'Cloudy · 46%',
+    lines: [
+      { text: 'Cloudy · 46%', isDim: false },
+      { text: 'Auto-compact is on at 213k', isDim: true },
+      { text: '+5.3k since the last turn', isDim: true },
+    ],
+  })
+})
+
+test('compaction off draws the Compact soon icon and names the weather Nearly full', async ($, on) => {
+  kept(on, reading({ tokens: 248_000, percent: 93, change: null, compaction: { mode: 'off' } }))
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const [icon] = elementsOf(await ui.drawn(), el => el.type === 'Svg')
+  await ui.unmount()
+
+  expect(icon?.props?.alt).toBe('Nearly full · 93% of 266k')
+  expect(String(icon?.props?.source)).toContain('#d64545')
+  expect((await shown($))?.card).toEqual(['Nearly full · 93% of 266k', 'Compaction is off: /clear or a new session frees the window'])
+})
+
+test('a response during a turn is measured against the kept auto-compact point', async ($, on) => {
+  const now: World = { ...world(120_000), compaction: autoCompactOn(213_000) }
+  engine(on, now)
+  commands(on)
+  const respond = responses($, on, now)
+
+  await $.turn.complete(TURN)
+  await respond(150_000, { turnId: 'turn-2' })
+
+  expect(await iconAlt($)).toBe('Showers · 70%')
+  expect((await shown($))?.card).toEqual(['Showers · 70%', 'Auto-compact is on at 213k', '+30k since the last turn'])
+})
+
+test('a first turn is measured against the window until it ends, then against the point', async ($, on) => {
+  const now: World = { ...world(), compaction: autoCompactOn(213_000) }
+  engine(on, now)
+  commands(on)
+  const respond = responses($, on, now)
+
+  await $.session.start(START)
+  await respond(61_000)
+  expect((await shown($))?.card).toEqual(['Clear · 23% of 266k'])
+
+  now.context = { tokens: 61_000, window: 266_000 }
+  await $.turn.complete(TURN)
+  expect((await shown($))?.card).toEqual(['Cloudy · 29%', 'Auto-compact is on at 213k'])
 })

@@ -6,14 +6,17 @@ import type { On, SessionMeasureInput } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
 import {
+  AUTO_COMPACT_OFF,
   BAND,
   INTERRUPTED,
   START,
   SUMMARY,
   TURN,
   agents,
+  autoCompactOn,
   cache,
   cacheEngine,
+  commands,
   engine,
   fiveHour,
   forks,
@@ -437,8 +440,10 @@ test('the band above the prompt off the desktop app is what the engine drew', as
 })
 
 test('over a whole session the mod sends nothing, stores only the 5-hour and 7-day readings and adds nothing the model reads', async ($, on) => {
-  const world: World = { context: { window: 266_000 }, sessionId: 'session-1' }
+  // Claude Code reports auto-compact on, then off with /compact listed: each reading asks for the breakdown, the second for the command list too.
+  const world: World = { context: { window: 266_000 }, sessionId: 'session-1', compaction: autoCompactOn(213_000) }
   engine(on, world)
+  const list = commands(on)
   on('session.compact', (_, e) => ({ messages: e.messages, tokensBefore: 60_000, tokensAfter: 9_000 }))
   on('session.end', (_, e) => ({ sessionId: e.sessionId }))
   const outside: string[] = []
@@ -479,6 +484,7 @@ test('over a whole session the mod sends nothing, stores only the 5-hour and 7-d
   world.context = { tokens: 48_000, window: 266_000 }
   await $.turn.complete(TURN)
   world.context = { tokens: 53_300, window: 266_000 }
+  world.compaction = AUTO_COMPACT_OFF
   await $.turn.complete(TURN)
   await $.session.compact({ trigger: 'manual', messages: [SUMMARY] })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
@@ -504,6 +510,34 @@ test('over a whole session the mod sends nothing, stores only the 5-hour and 7-d
   expect(windows.length).toBeGreaterThan(0)
   expect(windows.every(write => write.lasts === undefined)).toBe(true)
   expect([...new Set(written.filter(write => write.lasts === 'transcript').map(write => write.key))].sort()).toEqual(['cache', 'reading'])
+  expect(list.calls).toBe(1)
+})
+
+test("the context block's hooks resolve to what the engine beneath resolved, with a breakdown and a command list answering or rejecting", async ($, on) => {
+  const world: World = { context: { tokens: 120_000, window: 266_000 }, sessionId: 'session-1', compaction: autoCompactOn(213_000) }
+  engine(on, world)
+  const list = commands(on)
+  on('session.compact', (_, e) => ({ messages: e.messages, tokensBefore: 512_000, tokensAfter: 16_000 }))
+  mock.clock(on, { now: 0 })
+  on('ui.invalidate', () => ({ value: undefined }))
+  on('turn.step', async function* (_, e) {
+    return response(e)
+  })
+
+  const step = { turnId: 'turn-1', index: 0, model: 'claude-opus-5-5', messageCount: 3 }
+  expect(await $.session.start(START)).toEqual({ cwd: START.cwd })
+  expect(await resultOf($.turn.step(step))).toEqual(response(step))
+  expect(await $.turn.complete(TURN)).toEqual({ text: TURN.answer })
+  world.compaction = AUTO_COMPACT_OFF
+  expect(await $.turn.complete({ ...TURN, turnId: 'turn-2' })).toEqual({ text: TURN.answer })
+  list.isRefused = true
+  expect(await $.turn.complete({ ...TURN, turnId: 'turn-3' })).toEqual({ text: TURN.answer })
+  world.isSummaryRefused = true
+  expect(await $.turn.complete({ ...TURN, turnId: 'turn-4' })).toEqual({ text: TURN.answer })
+  expect(await $.turn.complete({ ...TURN, turnId: 'turn-a1', agentId: 'a1' })).toEqual({ text: TURN.answer })
+  const compaction = { trigger: 'manual', messages: [SUMMARY] } as const
+  expect(await $.session.compact(compaction)).toEqual({ messages: [SUMMARY], tokensBefore: 512_000, tokensAfter: 16_000 })
+  expect(list.calls).toBe(2)
 })
 
 test('agent.spawn passes on unchanged, whoever starts the agent, the list and the transcript answering or rejecting', async ($, on) => {

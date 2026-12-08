@@ -2,8 +2,23 @@ import { expect, mock, test, type Engine } from 'claude-code/testing'
 
 import type { On } from 'claude-code'
 
-import { INTERRUPTED, START, SUMMARY, TURN, engine, reading, requests, restored, shown, type RequestAt, type World } from '../testkit'
-import { asLiveSize, asReading, liveSizeOf, registerContextBlock, restoredReading } from './block'
+import {
+  AUTO_COMPACT_OFF,
+  INTERRUPTED,
+  START,
+  SUMMARY,
+  TURN,
+  autoCompactOn,
+  commands,
+  engine,
+  reading,
+  requests,
+  restored,
+  shown,
+  type RequestAt,
+  type World,
+} from '../testkit'
+import { asLiveSize, asReading, compactionOf, liveSizeOf, registerContextBlock, restoredReading } from './block'
 
 const world = (fields: Partial<World> = {}): World => ({
   context: { window: 266_000 },
@@ -694,4 +709,261 @@ test('when the restore check fails, the restored value counts as nothing kept', 
   await fallback?.(inSession('session-1'), { ...RESTORE, value: reading() }, own.next)
   expect(failedLate.passed).toEqual([{ ...RESTORE, value: reading() }])
   expect(own.passed).toEqual([{ ...RESTORE, value: reading() }])
+})
+
+// ---- adapt-context-to-compaction 2.1: the compaction state in the kept reading
+
+const AUTO = { mode: 'auto', at: 213_000 } as const
+
+test('a kept reading of each compaction state is used as kept; a missing or null state is not known', () => {
+  for (const compaction of [AUTO, { mode: 'manual' }, { mode: 'off' }] as const) {
+    const kept = reading({ percent: 46, compaction })
+    expect(asReading(kept)).toEqual(kept)
+    expect(restoredReading(kept, 'session-1')).toEqual(kept)
+  }
+  const missing = asReading(reading())
+  expect(missing).toEqual(reading())
+  expect(compactionOf(missing)).toBeNull()
+  const unknown = asReading({ ...reading(), compaction: null })
+  expect(unknown).toEqual(reading())
+  expect(compactionOf(unknown)).toBeNull()
+  expect(asReading(reading({ compaction: { mode: 'manual', at: 5 } as never }))).toEqual(reading({ compaction: { mode: 'manual' } }))
+})
+
+test('a malformed compaction state refuses the whole reading', () => {
+  const malformed = [
+    { mode: 'sometimes' },
+    { mode: 'auto', at: 0 },
+    { mode: 'auto', at: -1 },
+    { mode: 'auto', at: 1.5 },
+    { mode: 'auto', at: '213000' },
+    { mode: 'auto' },
+    'auto',
+    [AUTO],
+  ]
+  for (const compaction of malformed) {
+    expect(asReading({ ...reading(), compaction })).toBeNull()
+    expect(restoredReading({ ...reading(), compaction }, 'session-1')).toBeNull()
+  }
+})
+
+test('a resumed reading kept as auto-compact on at 0 tokens is ignored: the pill shows what no kept reading would', async ($, on) => {
+  const now = world({ context: { tokens: 240_000, window: 266_000 } })
+  engine(on, now)
+  restored(on, restoredReading({ ...reading(), compaction: { mode: 'auto', at: 0 } }, now.sessionId))
+
+  await $.session.start(START)
+
+  expect(await shown($)).toEqual({ size: '240k', isDim: false, change: null, card: ['Compact soon · 90% of 266k'] })
+})
+
+test("a fork's restore keeps the compaction state and drops the change, as before", () => {
+  expect(restoredReading(reading({ change: 1_200, compaction: AUTO }), 'session-2')).toEqual(
+    reading({ change: null, sessionId: 'session-2', compaction: AUTO }),
+  )
+})
+
+// ---- adapt-context-to-compaction 3.2: the state read with each turn's reading
+
+/** Records each kept reading's value. */
+function keptReadings(on: On) {
+  const values: unknown[] = []
+  on('state.set', { plugin: 'session-state', key: 'reading' }, (_, e, next) => {
+    values.push(e.value)
+    return next(e)
+  })
+  return values
+}
+
+test('a turn with auto-compact on at 213,000 keeps the point and the share of it', async ($, on) => {
+  const now = world({ context: { tokens: 130_000, window: 266_000 }, compaction: autoCompactOn(213_000) })
+  engine(on, now)
+  const list = commands(on)
+  const kept = keptReadings(on)
+
+  const result = await $.turn.complete(TURN)
+
+  expect(result).toEqual({ text: 'Done.' })
+  expect(kept).toEqual([reading({ tokens: 130_000, percent: 61, change: null, compaction: AUTO })])
+  expect(list.calls).toBe(0)
+  expect(await shown($)).toEqual({ size: '130k', isDim: false, change: null, card: ['Showers · 61%', 'Auto-compact is on at 213k'] })
+})
+
+test('auto-compact off keeps manual with /compact listed and off without; the share is the window\'s', async ($, on) => {
+  const now = world({ context: { tokens: 218_000, window: 266_000, percent: 82 }, compaction: AUTO_COMPACT_OFF })
+  engine(on, now)
+  const list = commands(on)
+  const kept = keptReadings(on)
+
+  await $.turn.complete(TURN)
+  list.hasCompact = false
+  await $.turn.complete(TURN)
+
+  expect(kept).toEqual([
+    reading({ tokens: 218_000, percent: 82, change: null, compaction: { mode: 'manual' } }),
+    reading({ tokens: 218_000, percent: 82, change: 0, compaction: { mode: 'off' } }),
+  ])
+  expect(list.calls).toBe(2)
+})
+
+test('no breakdown keeps no compaction state and the same reading as before', async ($, on) => {
+  const now = world({ context: { tokens: 98_300, window: 266_000 } })
+  engine(on, now)
+  const list = commands(on)
+  const kept = keptReadings(on)
+
+  await $.turn.complete(TURN)
+
+  expect(kept).toEqual([{ tokens: 98_300, window: 266_000, percent: 37, change: null, stale: false, sessionId: 'session-1' }])
+  expect(list.calls).toBe(0)
+  expect(await shown($)).toMatchObject({ card: ['Cloudy · 37% of 266k'] })
+})
+
+test('a summary call that rejects falls back to the plain call, with no compaction state', async ($, on) => {
+  const now = world({
+    context: { tokens: 98_300, window: 266_000 },
+    compaction: autoCompactOn(213_000),
+    isSummaryRefused: true,
+    usageCalls: [],
+  })
+  engine(on, now)
+  commands(on)
+  const kept = keptReadings(on)
+
+  expect(await $.turn.complete(TURN)).toEqual({ text: 'Done.' })
+
+  // The summary call rejected; the reading came from the plain call after it.
+  const summary = now.usageCalls?.indexOf('summary') ?? -1
+  expect(summary).toBeGreaterThanOrEqual(0)
+  expect(now.usageCalls?.slice(summary + 1)).toContain(null)
+  expect(kept).toEqual([reading({ tokens: 98_300, percent: 37, change: null })])
+})
+
+test('a command list that rejects gives auto-compact off, the state that claims least', async ($, on) => {
+  const now = world({ context: { tokens: 248_000, window: 266_000 }, compaction: AUTO_COMPACT_OFF })
+  engine(on, now)
+  const list = commands(on, false)
+  list.isRefused = true
+
+  expect(await $.turn.complete(TURN)).toEqual({ text: 'Done.' })
+
+  expect(await shown($)).toMatchObject({ card: ['Compact soon · 93% of 266k', 'Auto-compact is off'] })
+})
+
+test('the reading when a session starts makes the plain call alone and keeps no state; the next turn keeps it', async ($, on) => {
+  // A conversation with no kept reading is resumed: before the process's first
+  // request Claude Code reports the model's default point, which can change.
+  const now = world({ context: { tokens: 300_000, window: 1_000_000 }, compaction: autoCompactOn(967_000), usageCalls: [] })
+  engine(on, now)
+  const list = commands(on)
+
+  expect(await $.session.start(START)).toEqual({ cwd: '/project' })
+  expect(now.usageCalls).not.toContain('summary')
+  expect(list.calls).toBe(0)
+  expect(await shown($)).toEqual({ size: '300k', isDim: false, change: null, card: ['Cloudy · 30% of 1M'] })
+
+  now.compaction = autoCompactOn(367_000)
+  now.context = { tokens: 302_000, window: 1_000_000 }
+  await $.turn.complete(TURN)
+  expect(await shown($)).toEqual({
+    size: '302k',
+    isDim: false,
+    change: '+2k',
+    card: ['Storm · 82%', 'Auto-compact is on at 367k', '+2k since the last turn'],
+  })
+})
+
+test('a compaction keeps the compaction state while the size is stale', async ($, on) => {
+  const now = world({ context: { tokens: 150_000, window: 266_000 }, compaction: autoCompactOn(213_000) })
+  engine(on, now)
+  commands(on)
+  on('session.compact', (_, e) => ({ messages: e.messages, tokensBefore: 150_000, tokensAfter: 16_000 }))
+
+  await $.turn.complete(TURN)
+  expect(await $.session.compact({ trigger: 'manual', messages: [SUMMARY] })).toEqual({
+    messages: [SUMMARY],
+    tokensBefore: 150_000,
+    tokensAfter: 16_000,
+  })
+
+  expect(await shown($)).toEqual({
+    size: '150k',
+    isDim: true,
+    change: null,
+    card: ['Showers · 70%', 'Auto-compact is on at 213k', 'Size updates after the next response'],
+  })
+})
+
+test("a compaction during a turn keeps the kept reading's state in the stale reading it builds from the live size", async ($, on) => {
+  const now = world({ context: { tokens: 120_000, window: 266_000 }, compaction: autoCompactOn(213_000) })
+  engine(on, now)
+  commands(on)
+  const respond = responses($, on, now)
+  on('session.compact', (_, e) => ({ messages: e.messages, tokensBefore: 200_000, tokensAfter: 16_000 }))
+  const kept = keptReadings(on)
+
+  await $.turn.complete(TURN)
+  await respond(200_000, { turnId: 'turn-2' })
+  await $.session.compact({ trigger: 'auto', messages: [SUMMARY] })
+
+  expect(kept.at(-1)).toEqual(reading({ tokens: 200_000, percent: 94, change: null, stale: true, compaction: AUTO }))
+  expect(await shown($)).toEqual({
+    size: '200k',
+    isDim: true,
+    change: null,
+    card: ['Compact soon · 94%', 'Auto-compact is on at 213k', 'Size updates after the next response'],
+  })
+})
+
+test('auto-compact turned off shows from the next reading, not before', async ($, on) => {
+  const now = world({ context: { tokens: 149_100, window: 266_000 }, compaction: autoCompactOn(213_000) })
+  engine(on, now)
+  commands(on)
+
+  await $.turn.complete(TURN)
+  expect((await shown($))?.card.slice(0, 2)).toEqual(['Showers · 70%', 'Auto-compact is on at 213k'])
+
+  // The person turns auto-compact off: nothing is read until the next turn ends.
+  now.compaction = AUTO_COMPACT_OFF
+  expect((await shown($))?.card.slice(0, 2)).toEqual(['Showers · 70%', 'Auto-compact is on at 213k'])
+
+  now.context = { tokens: 152_000, window: 266_000 }
+  await $.turn.complete(TURN)
+  expect((await shown($))?.card.slice(0, 2)).toEqual(['Showers · 57% of 266k', 'Auto-compact is off'])
+})
+
+test('a resumed conversation shows the state it was measured against until the next reading', async ($, on) => {
+  const now = world()
+  engine(on, now)
+  restored(on, restoredReading(reading({ tokens: 98_300, percent: 46, change: null, compaction: AUTO }), now.sessionId))
+
+  await $.session.start(START)
+
+  expect(await shown($)).toMatchObject({ card: ['Cloudy · 46%', 'Auto-compact is on at 213k'] })
+})
+
+test('a switch to a smaller window moves the point and the share from the next reading', async ($, on) => {
+  const now = world({ context: { tokens: 150_000, window: 1_000_000 }, compaction: autoCompactOn(900_000) })
+  engine(on, now)
+  commands(on)
+
+  await $.turn.complete(TURN)
+  expect((await shown($))?.card.slice(0, 2)).toEqual(['Clear · 17%', 'Auto-compact is on at 900k'])
+
+  now.context = { tokens: 150_000, window: 200_000 }
+  now.compaction = autoCompactOn(160_000)
+  await $.turn.complete(TURN)
+  expect((await shown($))?.card).toEqual(['Compact soon · 94%', 'Auto-compact is on at 160k'])
+})
+
+test('a switch to a smaller window with auto-compact off gives the share of the new window', async ($, on) => {
+  const now = world({ context: { tokens: 180_000, window: 1_000_000 }, compaction: AUTO_COMPACT_OFF })
+  engine(on, now)
+  commands(on)
+
+  await $.turn.complete(TURN)
+  now.context = { tokens: 180_000, window: 200_000 }
+  await $.turn.complete(TURN)
+
+  expect((await shown($))?.card).toEqual(['Compact soon · 90% of 200k', 'Auto-compact is off'])
 })

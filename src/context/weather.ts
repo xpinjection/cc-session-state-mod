@@ -1,5 +1,5 @@
-// The weather the context pill shows, from the share of the model's window in
-// use. The icons and their colors are adapted from the token-weather-usage mod
+// The weather the context pill shows, from the share in use: of the
+// auto-compact point while auto-compact is on, else of the model's window. The icons and their colors are adapted from the token-weather-usage mod
 // in augiefra/claude-mods (Apache-2.0), itself after Anthropic's Token Weather
 // example: see NOTICE.
 
@@ -39,12 +39,17 @@ const SHAPES: Record<WeatherId, (color: string) => string> = {
     `<path fill="none" stroke="${c}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" d="M14 2 7 12h8l-5 9M14.5 18.8 10 21l-.5-5"/>`,
 }
 
+/** The last band's name while compaction is off altogether, when `/compact` cannot be followed. */
+const NEARLY_FULL = 'Nearly full'
+
 /**
- * The weather for a share of the window, in percent: under 25 Clear, under 50
- * Cloudy, under 75 Showers, under 90 Storm, otherwise Compact soon.
+ * The weather for a share in use, in percent: under 25 Clear, under 50
+ * Cloudy, under 75 Showers, under 90 Storm, otherwise Compact soon, named
+ * Nearly full while compaction is off altogether (same icon, color and id).
  */
-export function weatherFor(percent: number): Weather {
+export function weatherFor(percent: number, isCompactionOff = false): Weather {
   const band = BANDS.find(b => percent < b.below) ?? BANDS[BANDS.length - 1]!
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${ICON_SIZE}" height="${ICON_SIZE}" viewBox="0 0 24 24">${SHAPES[band.id](band.color)}</svg>`
-  return { id: band.id, name: band.name, color: band.color, svg }
+  const name = isCompactionOff && band.id === 'compact' ? NEARLY_FULL : band.name
+  return { id: band.id, name, color: band.color, svg }
 }

@@ -8,13 +8,22 @@ The mod is built one block at a time, each planned as an OpenSpec change under `
 
 The band's first block. It shows the main conversation's context as Claude Code reports it:
 
-- a weather icon for the share of the model's context window in use: Clear under 25%, Cloudy under 50%, Showers under 75%, Storm under 90%, and Compact soon from there;
+- a weather icon for the share in use: Clear under 25%, Cloudy under 50%, Showers under 75%, Storm under 90%, and Compact soon from there;
 - the context size in tokens, in short form: `950`, `98.3k`, `107k`, `1.2M`;
 - the change since the last main-thread turn, such as `+5.3k`, hidden when there is none.
 
-Hover the pill for a card with the weather and the share of the window (`Cloudy · 37% of 266k`) and the change since the last turn.
+The share is measured against what will actually happen. While auto-compact is on, it is the share of the auto-compact point Claude Code reports, so Compact soon means auto-compact is near; it is at most 100%. While auto-compact is off, it is the share of the model's context window. When compaction is off altogether (`DISABLE_COMPACT`), so neither auto-compact nor `/compact` can run, the last band is named Nearly full, with the same icon and color. A session already open when `DISABLE_COMPACT` is set keeps `/compact` in its command list, so its card says auto-compact is off instead.
 
-During a turn the pill follows the size of each response as it arrives, as the app's own context panel does: the size, the weather and the share move with it, and the change grows from the size the last turn ended at. The turn ends on the size of its last response.
+Hover the pill for a card. Its first line gives the weather and the share: `Showers · 61%` against the auto-compact point, `Storm · 82% of 266k` against the window. A dim line below says what the share is measured against: `Auto-compact is on at 213k`, `Auto-compact is off`, `Compaction is off`, or in the Nearly full band `Compaction is off: /clear or a new session frees the window`. Then comes the change since the last turn.
+
+The auto-compact point and whether auto-compact and compaction are on are read with each turn's reading, so a model switch or a settings change, such as auto-compact turned on in `/config`, shows once the next turn ends. A rewind, a branch or a resume shows them as kept for that point. When Claude Code reports none of this, and for a reading kept before the mod read it, the pill measures against the window and the card has its first line alone (`Cloudy · 37% of 266k`). So does a reading taken as a session starts with nothing kept, until its first turn ends: before a new process's first request Claude Code can still change the point it reports.
+
+Two things the pill does not follow:
+
+- Claude Code compacts when its next request would cross the point, so with large tool results the share can still be one result short of it when auto-compact runs.
+- `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` moves where auto-compact runs but not the point Claude Code reports. The pill keeps the reported point, so with that variable set, auto-compact runs before the pill reaches Compact soon.
+
+During a turn the pill follows the size of each response as it arrives, as the app's own context panel does: the size, the weather and the share move with it, measured against what the last turn's reading was measured against, and the change grows from the size the last turn ended at. In a session's first turn, with no reading yet, the share is the window's until the turn ends. The turn ends on the size of its last response.
 
 The pill follows the main conversation only: subagents change nothing. It appears with the first response of a session, while the first turn is still running, with no change until that turn has ended. After a compaction, during a turn or between turns, the last size shown dims until the next response brings the new one, since Claude Code does not report it before; that response shows with no change. After a rewind or a branch it shows the size at that point at once, with no change, since the size before the swap is not known to the new conversation. After `/clear` it hides until the next response. A reload, an app restart or a resume shows what it showed before.
 
@@ -104,7 +113,7 @@ The robot follows the agents pill of the token-weather-usage mod in [augiefra/cl
 
 The mod keeps two small values with the conversation itself:
 
-- the context block's latest reading: the size, the window, the share, the change, whether it is out of date, and the session whose conversation it belongs to;
+- the context block's latest reading: the size, the window, the share, the change, whether it is out of date, what the share was measured against (the auto-compact point, auto-compact off, or compaction off), and the session whose conversation it belongs to;
 - the cache block's: what the last main request read from and wrote to the cache, when that cache expires and its lifetime as Claude Code reported them, the model it was sent with, the current turn's miss (its causes and the tokens written again), whether a compaction came since, whether a turn has ended with a reply (the keep-warm button waits for one), and the session it belongs to. The pill draws from Claude Code's own cache figures whenever it reports them; the kept expiry and lifetime only stand in after a restart or a resume, until the next response.
 
 Claude Code stores each value in the session's transcript as a notice with no text, at most once per turn. The model never reads them, so they add nothing to the context the mod measures, and you do not see them in the conversation. That is how a rewind, a branch, a reload or a restart brings back the right reading and the right `missed` mark.
