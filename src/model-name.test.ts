@@ -28,6 +28,11 @@ test('a Vertex id reads as its model', () => {
   expect(modelName('claude-sonnet-4-5@20250929')).toBe('Sonnet 4.5')
 })
 
+test("a gateway's dotted version reads in full", () => {
+  expect(modelName('anthropic/claude-sonnet-4.5')).toBe('Sonnet 4.5')
+  expect(modelName('claude-opus-4.1')).toBe('Opus 4.1')
+})
+
 test('a date after the major version is not read as a minor version', () => {
   expect(modelName('claude-opus-4-20250514')).toBe('Opus 4')
   expect(modelName('claude-sonnet-4@20250514')).toBe('Sonnet 4')

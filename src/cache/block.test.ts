@@ -423,6 +423,21 @@ test('a request that reads and writes nothing, sent on a model whose caching is 
   ])
 })
 
+test('a request that cached nothing is put on the model that answered it, a fallback too', async ($, on) => {
+  const now = world()
+  const send = setup($, on, now)
+
+  await send({ turnId: 'turn-1' }, { read: 76_338, write: 210, after: promptCache({ recacheTokens: 76_548 }) })
+  // Sonnet answered in Opus's place, with its caching off.
+  await send({ turnId: 'turn-2' }, { read: 0, write: 0, apiModel: SONNET, after: cachingOffFigures(77_100) })
+  expect(await cacheShown($)).toMatchObject({ text: 'cache off', missed: false })
+  expect((await cacheShown($))?.card[0]).toBe('Prompt caching is off for Sonnet 5.5')
+
+  // Opus answers again and caches: no miss, and its time left.
+  await send({ turnId: 'turn-3' }, { read: 0, write: 77_300, after: promptCache({ recacheTokens: 77_300 }) })
+  expect(await cacheShown($)).toMatchObject({ text: '60 min', missed: false })
+})
+
 test("a switch to a model whose caching is off drops another turn's kept miss at its first response, and a model that caches ends the state", async ($, on) => {
   const now = world()
   const send = setup($, on, now)

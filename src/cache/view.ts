@@ -270,8 +270,10 @@ function describe(
         card: [{ text: `Cache expired at ${at}` }, { text: `The next message writes ${tokens} again`, isDim: true }],
       }
     case 'model-changed': {
-      const earlier = modelName(kept?.model ?? '')
-      const current = modelName(model)
+      // Two ids of one model (a window suffix, a date, another provider
+      // prefix) give the same name: the ids as given tell them apart.
+      const named = [modelName(kept?.model ?? ''), modelName(model)]
+      const [earlier, current] = named[0] === named[1] ? [kept?.model ?? '', model] : named
       return {
         tone: 'amber',
         text: `model changed · ${tokens} to rewrite`,

@@ -2,11 +2,12 @@
 // model lines and the subagents card's agent lines.
 
 /**
- * A Claude model in an id: `claude-<family>-<major>[-<minor>]`. A version
- * number is one or two digits that no digit follows, so a date after the
- * major (`claude-opus-4-20250514`) is not read as a minor version.
+ * A Claude model in an id: `claude-<family>-<major>[-<minor>]`, or a gateway's
+ * `claude-<family>-<major>.<minor>` (`claude-sonnet-4.5`). A version number is
+ * one or two digits that no digit follows, so a date after the major
+ * (`claude-opus-4-20250514`) is not read as a minor version.
  */
-const NEW_FORM = /claude-([a-z]+)-(\d{1,2})(?!\d)(?:-(\d{1,2})(?!\d))?/
+const NEW_FORM = /claude-([a-z]+)-(\d{1,2})(?!\d)(?:[-.](\d{1,2})(?!\d))?/
 
 /** The older order, `claude-<major>[-<minor>]-<family>`: `claude-3-5-haiku-20241022`. */
 const OLD_FORM = /claude-(\d{1,2})(?:-(\d{1,2}))?-([a-z]+)/

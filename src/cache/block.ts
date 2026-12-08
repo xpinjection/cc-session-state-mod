@@ -23,6 +23,8 @@ export type Request = {
   usage: ModelUsage
   /** `$.session.model()` when the request was sent. */
   model: string
+  /** The model that answered, by the id the API reports: a fallback's when one answered. */
+  answeredBy?: string
   /** Whether Claude Code's figures before the request said the conversation was rewritten. */
   isRewritten: boolean
   /** `lastMissCauses` in Claude Code's figures before the request: an earlier miss's. */
@@ -94,9 +96,13 @@ export function afterRequest(kept: Cache | null, request: Request): Cache {
       ? { turnId, causes: unitedCauses(previous.causes, causes), written: previous.written + written }
       : { turnId, causes, written }
   }
+  const cached = usage.cache_read_input_tokens + usage.cache_creation_input_tokens
   return {
-    cached: usage.cache_read_input_tokens + usage.cache_creation_input_tokens,
-    model: request.model,
+    cached,
+    // A request that cached nothing keeps the model that answered it, which
+    // the cache off card names, so a fallback's caching off is not put on the
+    // session's model.
+    model: cached === 0 ? (request.answeredBy ?? request.model) : request.model,
     miss,
     compacted: false,
     expiresAt: after?.expiresAt ?? null,
@@ -134,6 +140,7 @@ export function registerCacheBlock(on: On) {
       turnId: e.turnId,
       usage: result.usage,
       model,
+      answeredBy: result.usage.model,
       isRewritten: before !== undefined && before.recacheTokens === undefined,
       causesBefore: before?.lastMissCauses,
       after: (await $.session.usage()).promptCache,

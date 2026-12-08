@@ -237,6 +237,13 @@ test("after a switch between a provider's model ids the card names the models", 
   ])
 })
 
+test('after a switch between two ids of one model the card shows the ids as given', () => {
+  expect(cardOf(view(30 * MIN, {}, cache({ model: OPUS }), `${OPUS}[1m]`))?.slice(0, 2)).toEqual([
+    'Model changed: claude-opus-5-5 → claude-opus-5-5[1m]',
+    '  The cache stays with claude-opus-5-5: the next message writes 741k again',
+  ])
+})
+
 test("a miss ends the card with Claude Code's causes and the tokens written again", () => {
   const missed = (causes: PromptCacheMissCause[], written = 741_000) =>
     cardOf(view(40 * MIN, {}, cache({ miss: { turnId: 'turn-1', causes, written } })))
