@@ -68,12 +68,12 @@ Nothing in either repository is committed or pushed before the walk-through in g
 
 ## 7. Publishing 0.2.0
 
-- [ ] 7.1 Commit this repository's changes and push `main`. Verify `git status` is clean and `main` is level with `origin/main`
-- [ ] 7.2 Run `claude plugin tag --push`. Verify `git ls-remote --tags origin` lists `session-state--v0.2.0` at the commit from 7.1
-- [ ] 7.3 In the checkout, throw away the trial copy (`git clean -fd plugins/`), and commit `.claude-plugin/marketplace.json` and `README.md`. Verify `git status` there is clean
-- [ ] 7.4 Run `bash scripts/release.sh`. Verify it commits `session-state 0.2.0` naming the tag and its commit, and the folder holds the same files as the trial in 6.1
-- [ ] 7.5 With the person's go-ahead, since this publishes the release, push the marketplace. Verify its `main` is level with `origin/main`
-- [ ] 7.6 From a terminal, add the marketplace from GitHub (`xpinjection/claude-code-plugins`), then remove it again. Verify Claude Code lists `session-state` at 0.2.0 in it, and that afterwards the developer's machine loads the mod from the clone only
+- [x] 7.1 Commit this repository's changes and push `main`. Verify `git status` is clean and `main` is level with `origin/main`
+- [x] 7.2 Run `claude plugin tag --push`. Verify `git ls-remote --tags origin` lists `session-state--v0.2.0` at the commit from 7.1
+- [x] 7.3 In the checkout, throw away the trial copy (`git clean -fd plugins/`), and commit `.claude-plugin/marketplace.json` and `README.md`. Verify `git status` there is clean
+- [x] 7.4 Run `bash scripts/release.sh`. Verify it commits `session-state 0.2.0` naming the tag and its commit, and the folder holds the same files as the trial in 6.1
+- [x] 7.5 With the person's go-ahead, since this publishes the release, push the marketplace. Verify its `main` is level with `origin/main`
+- [x] 7.6 From a terminal, add the marketplace from GitHub (`xpinjection/claude-code-plugins`), then remove it again. Verify Claude Code lists `session-state` at 0.2.0 in it, and that afterwards the developer's machine loads the mod from the clone only
 
 ## Workflow follow-up
 
