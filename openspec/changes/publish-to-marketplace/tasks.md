@@ -75,6 +75,15 @@ Nothing in either repository is committed or pushed before the walk-through in g
 - [x] 7.5 With the person's go-ahead, since this publishes the release, push the marketplace. Verify its `main` is level with `origin/main`
 - [x] 7.6 From a terminal, add the marketplace from GitHub (`xpinjection/claude-code-plugins`), then remove it again. Verify Claude Code lists `session-state` at 0.2.0 in it, and that afterwards the developer's machine loads the mod from the clone only
 
+## 8. Publishing 0.2.1 (D8)
+
+- [ ] 8.1 Add `homepage` and `repository` to `plugin.json` and bump its version to 0.2.1, and say in CLAUDE.md's Releasing that the entry's `homepage` and `repository` are copies too. Verify `claude plugin validate .` shows only the CLAUDE.md warning
+- [ ] 8.2 Commit and push `main`, then run `claude plugin tag --push`. Verify `git ls-remote --tags origin` lists `session-state--v0.2.1` at that commit
+- [ ] 8.3 Run `bash scripts/release.sh`. Verify it commits `session-state 0.2.1`, and the folder's `plugin.json` holds both fields
+- [ ] 8.4 Add the same two fields to the marketplace entry and commit them. Verify `claude plugin validate` on the checkout passes with no warning
+- [ ] 8.5 With the person's go-ahead, push the marketplace. Verify its `main` is level with `origin/main`
+- [ ] 8.6 In a config folder of its own, install `session-state` from `xpinjection/claude-code-plugins`, then remove it. Verify it installs 0.2.1 with both fields
+
 ## Workflow follow-up
 
 - Commit this change's planning files before applying it, as CLAUDE.md asks.

@@ -176,6 +176,13 @@ The person's rule is no commit or push before the in-app walk-through passes. So
 6. Then this repository is committed, tagged (`claude plugin tag --push`) and pushed, `release.sh` runs for real, and the marketplace is pushed.
 7. A last check from a terminal, `claude plugin marketplace add xpinjection/claude-code-plugins` then `claude plugin details session-state@xpinjection`, shows that GitHub serves it. That marketplace is then removed again from the developer's machine.
 
+### D8. 0.2.1 names the mod's homepage and repository
+
+`plugin.json` gains `homepage` (`https://github.com/xpinjection/cc-session-state-mod#readme`) and `repository` (`https://github.com/xpinjection/cc-session-state-mod`), both fields of the manifest schema. The marketplace's copy of `plugin.json` is the 0.2.0 release, which is never edited by hand and never copied again under the same version, so the fields reach it as release 0.2.1. The marketplace entry gets the same two fields, which validate there too, so the links show before install; CLAUDE.md's Releasing says they are copies, like the description.
+
+- The entry's fields are committed after `release.sh` has made its commit, so the script finds the checkout clean and level with `origin/main`, and both commits go out in one push.
+- No trial or in-app check: the release changes no behaviour, and `claude plugin validate` reads the fields.
+
 ## Risks / Trade-offs
 
 - [The desktop app's Add marketplace steps differ from the skill's account] → The walk-through (D7) checks them, and the README follows what the app shows.

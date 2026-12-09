@@ -17,7 +17,7 @@ The repository is now public, and people want to install the mod without cloning
 - `plugin.json`'s description names the skills pill, which it leaves out today. Marketplaces show the description as the mod's listing.
 - README links to files the release does not ship (`openspec/`, `CLAUDE.md`) become full GitHub links, so they work in the marketplace's copy too.
 - CLAUDE.md gains a Releasing section: the steps, and that the marketplace's copy is never edited by hand.
-- The first release is 0.2.0, the version `plugin.json` holds today.
+- The first release is 0.2.0, the version `plugin.json` holds today. A second, 0.2.1, adds `homepage` and `repository` to `plugin.json` and to the marketplace entry, and changes nothing the mod does.
 
 Out of scope, each a later change if wanted: a GitHub Action that releases on a tag push, submitting the mod to Anthropic's plugin directory, and any change to the mod's behaviour.
 
@@ -36,6 +36,6 @@ None. The change adds release tooling, documentation, an icon and listing text, 
 - `scripts/release.sh`: new.
 - `README.md`: Install rewritten for two ways; Development points to the Releasing steps and links to unshipped files in full.
 - `CLAUDE.md`: a Releasing section; `claude plugin validate .` expects one warning, not two.
-- `.claude-plugin/plugin.json`: the description. `.claude-plugin/icon.png`: new.
+- `.claude-plugin/plugin.json`: the description, then `homepage`, `repository` and version 0.2.1. `.claude-plugin/icon.png`: new.
 - [xpinjection/claude-code-plugins](https://github.com/xpinjection/claude-code-plugins), outside this repository: `.claude-plugin/marketplace.json`, `README.md`, and `plugins/session-state/` from each release.
 - No code, test, spec or `$.state` contract change.
