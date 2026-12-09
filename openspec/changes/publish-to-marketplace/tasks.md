@@ -77,7 +77,7 @@ Nothing in either repository is committed or pushed before the walk-through in g
 
 ## 8. Publishing 0.2.1 (D8)
 
-- [ ] 8.1 Add `homepage` and `repository` to `plugin.json` and bump its version to 0.2.1, and say in CLAUDE.md's Releasing that the entry's `homepage` and `repository` are copies too. Verify `claude plugin validate .` shows only the CLAUDE.md warning
+- [x] 8.1 Add `homepage` and `repository` to `plugin.json` and bump its version to 0.2.1, and say in CLAUDE.md's Releasing that the entry's `homepage` and `repository` are copies too. Verify `claude plugin validate .` shows only the CLAUDE.md warning
 - [ ] 8.2 Commit and push `main`, then run `claude plugin tag --push`. Verify `git ls-remote --tags origin` lists `session-state--v0.2.1` at that commit
 - [ ] 8.3 Run `bash scripts/release.sh`. Verify it commits `session-state 0.2.1`, and the folder's `plugin.json` holds both fields
 - [ ] 8.4 Add the same two fields to the marketplace entry and commit them. Verify `claude plugin validate` on the checkout passes with no warning

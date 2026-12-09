@@ -37,7 +37,7 @@ People install the mod as `session-state@xpinjection` from the marketplace [xpin
 
 - Never edit `plugins/session-state/` in the marketplace by hand: each release replaces it whole from the tag.
 - A release cannot be withdrawn from those who installed it. Fix a bad one with a higher version; reverting the marketplace commit only stops new installs.
-- The marketplace entry's `description` is a copy of `plugin.json`'s: change both together.
+- The marketplace entry's `description`, `homepage` and `repository` are copies of `plugin.json`'s: change both together.
 - `claude plugin update` reads the marketplace as last fetched and reports the old version as the latest, so a release reaches an install by hand only after `claude plugin marketplace update xpinjection` (publish-to-marketplace).
 
 ## OpenSpec workflow

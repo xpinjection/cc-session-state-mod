@@ -1,10 +1,12 @@
 {
   "name": "session-state",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "A band above the prompt box in the Claude desktop app that shows the session's state: the context size, the 5-hour and 7-day usage limits, the prompt cache, which it can keep warm, and the subagents and skills the conversation used.",
   "author": {
     "name": "Mikalai Alimenkou"
   },
+  "homepage": "https://github.com/xpinjection/cc-session-state-mod#readme",
+  "repository": "https://github.com/xpinjection/cc-session-state-mod",
   "license": "Apache-2.0",
   "types": "./types/index.d.ts"
 }
