@@ -1,7 +1,7 @@
 // The 5-hour pill's bar and its colors. Drawn for this mod after the limit
 // gauge of the token-weather-usage mod in augiefra/claude-mods (Apache-2.0):
 // a rounded track, solid to the lesser of the share used and the share of the
-// window passed, hatched to the greater. See NOTICE.
+// window passed, hatched to the greater. No code is copied.
 import type { BarShape, Tone } from './view'
 
 /** The bar's size in the pill, in CSS pixels. */

@@ -1,7 +1,14 @@
 // The weather the context pill shows, from the share in use: of the
-// auto-compact point while auto-compact is on, else of the model's window. The icons and their colors are adapted from the token-weather-usage mod
-// in augiefra/claude-mods (Apache-2.0), itself after Anthropic's Token Weather
-// example: see NOTICE.
+// auto-compact point while auto-compact is on, else of the model's window.
+//
+// The icons and their colors are adapted from the token-weather-usage mod in
+// claude-mods (https://github.com/augiefra/claude-mods),
+// Copyright 2026 Eric Cologni, itself adapted from Anthropic's Token Weather
+// example mod in https://github.com/anthropics/claude-code-playground,
+// Copyright 2026 Anthropic PBC; both are licensed under the Apache License,
+// Version 2.0. Changed for this mod: the icons are built per weather band in
+// TypeScript, the band names and thresholds follow this mod's own spec.
+// See NOTICE.
 
 export type WeatherId = 'clear' | 'cloudy' | 'showers' | 'storm' | 'compact'
 
