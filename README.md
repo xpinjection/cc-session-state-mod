@@ -38,15 +38,52 @@ The pills always keep this order. A pill with nothing to show is left out, and t
 
 ## Install
 
+Install the released version to use the mod, or run it from a clone to work on it. Use one or the other, not both: see [One or the other](#one-or-the-other).
+
 ### Requirements
 
 - The Claude desktop app, with sessions in its Code tab. The mod draws in the desktop app only; in the terminal it draws nothing.
 - Claude Code 2.1.335 or later. The mod was checked with that version; older versions may not know every event it hooks.
 - A Claude subscription that reports the 5-hour and 7-day limits, for those two pills. On an API key or a cloud provider they stay hidden; every other pill works.
 
-### Steps
+### Install the released version
 
-1. Clone this repository:
+The mod's releases are published in the [xpinjection/claude-code-plugins](https://github.com/xpinjection/claude-code-plugins) marketplace, which holds released versions only. Install it in one of three ways.
+
+**In the desktop app:** click **+** next to the prompt box, then **Plugins** › **Manage plugins**. Choose **Add marketplace**, then **Add from a repository**, enter `xpinjection/claude-code-plugins` under **URL** and press **Sync**. Then install `session-state` from the marketplace's plugins.
+
+**At the prompt of a Claude Code session in a terminal:**
+
+```
+/plugin install session-state --marketplace xpinjection/claude-code-plugins
+```
+
+Answer `y` to add the marketplace, then pick the user scope. The desktop app's Code tab does not run `/plugin`, but a mod installed at the user scope loads there too.
+
+**From a shell:**
+
+```
+claude plugin install session-state --marketplace xpinjection/claude-code-plugins
+```
+
+Then start a new session in the desktop app's Code tab.
+
+#### Get a new release
+
+Claude Code does not update the mod by itself until you turn on auto-update for its marketplace: in a terminal session, run `/plugin`, open **Marketplaces**, pick `xpinjection` and choose **Turn on auto-update**. Otherwise, update it from a shell:
+
+```
+claude plugin marketplace update xpinjection
+claude plugin update session-state@xpinjection
+```
+
+The first line fetches the marketplace's latest releases: without it, the second finds nothing new. A new session then runs the new version.
+
+### Run it from a clone
+
+To work on the mod, run it from a clone of its repository. A saved change then reloads the mod in every desktop session, with no restart.
+
+1. Clone the mod's repository:
 
    ```
    git clone https://github.com/xpinjection/cc-session-state-mod.git
@@ -79,13 +116,22 @@ The pills always keep this order. A pill with nothing to show is left out, and t
 
 3. Start a new session in the desktop app's Code tab.
 
+### One or the other
+
+Run the released version or a clone, not both. With both, sessions run the clone alone: it takes the installed release's place, though `claude plugin list` still shows the release as enabled. So to switch to the released version, take the two entries out of `~/.claude/settings.json`; to switch to a clone, uninstall the released version first (`claude plugin uninstall session-state@xpinjection`).
+
 ### Check that it loaded
 
-By the time Claude has replied in the new session, the band shows above the prompt box. If a hook fails or the mod does not load, the transcript shows one dim line naming the plugin, `session-state`.
+By the time Claude has replied in a new session, the band shows above the prompt box. If a hook fails or the mod does not load, the transcript shows one dim line naming the plugin, `session-state`.
+
+From a shell, `claude plugin list` lists the mod: the released version as `session-state@xpinjection` with its version, a clone as `session-state@inline` with your clone's path.
 
 ### Remove it
 
-Remove the two entries from `~/.claude/settings.json`. The values the mod already kept in transcripts stay there and are harmless, as does its store file, which holds the latest 5-hour and 7-day readings, three numbers each. [Privacy and data](#privacy-and-data) says what each holds.
+- **The released version:** from a shell, `claude plugin uninstall session-state@xpinjection`. To remove the marketplace too, `claude plugin marketplace remove xpinjection`.
+- **A clone:** remove the two entries from `~/.claude/settings.json`.
+
+The values the mod already kept in transcripts stay there and are harmless, as does its store file, which holds the latest 5-hour and 7-day readings, three numbers each. [Privacy and data](#privacy-and-data) says what each holds.
 
 ## The pills
 
@@ -404,11 +450,12 @@ claude plugin test .
 npx -p typescript tsc -p .
 ```
 
-- The repository root is the plugin folder.
+- The mod is developed in [xpinjection/cc-session-state-mod](https://github.com/xpinjection/cc-session-state-mod), whose root is the plugin folder. Run it from a clone as in [Run it from a clone](#run-it-from-a-clone).
 - `claude` must be the same version as the desktop app's Claude Code (`claude --version`), since older versions do not know every event the mod hooks.
-- `claude plugin validate .` passes with two expected warnings: `CLAUDE.md` at the plugin root, and no icon.
+- `claude plugin validate .` passes with one expected warning: `CLAUDE.md` at the plugin root.
 - The API types `tsc` reads are written by the engine into `.claude-plugin/types/` when it loads the mod.
-- The mod is built one block at a time, each planned as an OpenSpec change. [`openspec/specs/`](openspec/specs/) describes how it behaves today, and [`openspec/changes/`](openspec/changes/) holds the planned and archived changes. [`CLAUDE.md`](CLAUDE.md) holds the project's conventions and what was learned about the desktop app.
+- The mod is built one block at a time, each planned as an OpenSpec change. [`openspec/specs/`](https://github.com/xpinjection/cc-session-state-mod/tree/main/openspec/specs) describes how it behaves today, and [`openspec/changes/`](https://github.com/xpinjection/cc-session-state-mod/tree/main/openspec/changes) holds the planned and archived changes. [`CLAUDE.md`](https://github.com/xpinjection/cc-session-state-mod/blob/main/CLAUDE.md) holds the project's conventions and what was learned about the desktop app.
+- A release is a tagged version copied into the marketplace by `scripts/release.sh`. The steps are in [CLAUDE.md, Releasing](https://github.com/xpinjection/cc-session-state-mod/blob/main/CLAUDE.md#releasing).
 
 ## Credits
 

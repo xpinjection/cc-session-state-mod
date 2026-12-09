@@ -17,12 +17,28 @@ The repository root is the plugin `session-state`: `.claude-plugin/plugin.json`,
 - A value that describes the running process's account is a session value written without `lasts`, through a helper of its own that says why, so a new process (a restart, a resume, a rewind, a branch) learns it afresh from its first reply: `windows` in `src/five-hour/windows.ts`, which of the 5-hour and 7-day windows the latest main-thread reply reported, read by both limit pills (adapt-limit-pills-to-account).
 - `src/card-pages.ts` holds a hover card's pages (five items a page, the page line and its `newer` and `older` buttons), shared by the subagents and skills cards (add-skills-block).
 - `src/testkit.ts` holds the shared test fixtures.
+- `scripts/release.sh` copies a tagged release into the marketplace that people install the mod from, as Releasing below says (publish-to-marketplace).
 
 ## Git workflow
 
 Single developer. Commit straight to `main` and push to `origin/main`. Do not open pull requests.
 
 Branches are allowed only for work done in a git worktree. Land that work by merging the branch into `main` and pushing `main`.
+
+## Releasing
+
+People install the mod as `session-state@xpinjection` from the marketplace [xpinjection/claude-code-plugins](https://github.com/xpinjection/claude-code-plugins). It holds each release as a plain copy, `plugins/session-state/`, which `scripts/release.sh` makes from the release's tag through an allow-list of the mod's own files: the manifest and icon, `hooks/hooks.json`, `src/` without its tests and `testkit.ts`, `types/index.d.ts`, `LICENSE`, `NOTICE`, `README.md` and `docs/images/`. The script expects the marketplace's checkout beside this repository, at `../claude-code-plugins`, or takes its path as an argument. The version lives only in `.claude-plugin/plugin.json`: the marketplace entry has none.
+
+1. Bump `version` in `.claude-plugin/plugin.json`. An installed copy updates only to a higher version.
+2. When the release changes what people see, check it in the app before committing anything. `bash scripts/release.sh --trial` copies the working tree into the checkout and commits nothing. Take the two `env` entries out of `~/.claude/settings.json`, since a clone named there overrides an installed release of the same name, add the checkout as a folder marketplace (`claude plugin marketplace add <checkout path>`), install `session-state@xpinjection` from it and start a new session. Afterwards uninstall it, remove the marketplace (`claude plugin marketplace remove xpinjection`), put the entries back, and throw the trial copy away as the script printed.
+3. Commit, push `main`, and run `claude plugin tag --push`, which tags `session-state--v<version>` and pushes the tag.
+4. Run `bash scripts/release.sh`. It refuses without the tag, with the checkout off `main`, unclean or not level with `origin/main`, and for a version the marketplace already holds. It validates the marketplace with the copy in it and commits `session-state <version>` there, naming the tag and its commit. It never pushes.
+5. Push the marketplace, as the script prints. That publishes the release.
+
+- Never edit `plugins/session-state/` in the marketplace by hand: each release replaces it whole from the tag.
+- A release cannot be withdrawn from those who installed it. Fix a bad one with a higher version; reverting the marketplace commit only stops new installs.
+- The marketplace entry's `description` is a copy of `plugin.json`'s: change both together.
+- `claude plugin update` reads the marketplace as last fetched and reports the old version as the latest, so a release reaches an install by hand only after `claude plugin marketplace update xpinjection` (publish-to-marketplace).
 
 ## OpenSpec workflow
 
@@ -58,7 +74,7 @@ claude plugin test .             # every *.test.ts / *.test.tsx under the folder
 npx -p typescript tsc -p .       # type-check; TypeScript is not installed globally
 ```
 
-`claude plugin validate .` passes with two expected warnings: CLAUDE.md at the plugin root, and no icon. Read the whole output or look for `✘`: an error can sit outside the section you are checking.
+`claude plugin validate .` passes with one expected warning: CLAUDE.md at the plugin root. Read the whole output or look for `✘`: an error can sit outside the section you are checking.
 
 ### Tests
 

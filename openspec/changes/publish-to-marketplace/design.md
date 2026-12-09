@@ -190,6 +190,18 @@ The person's rule is no commit or push before the in-app walk-through passes. So
 
 The first release, 0.2.0, follows D7 from start to end. No one has the mod from a marketplace yet, so nothing needs migrating. Someone already running a clone can keep it, or switch with D5's "One or the other". Rolling back the marketplace is a revert commit there, with the limit in Risks.
 
+## Findings
+
+Seen while applying the change, with Claude Code 2.1.337 from a shell, in a config folder of its own (`CLAUDE_CONFIG_DIR` in the scratchpad), against a throwaway copy of the marketplace served over local smart HTTP:
+
+- `claude plugin update session-state@xpinjection` reads the marketplace as last fetched: after a newer release was pushed it answered `session-state is already at the latest version (0.2.1)`. After `claude plugin marketplace update xpinjection` it updated to 0.2.2 (`Restart to apply changes`), keeping both versions in the cache. Both READMEs give the two lines, so D4's single line is not enough.
+- `claude plugin marketplace add` refuses a `file://` URL (`Invalid marketplace source format`), and a repository served over git's dumb HTTP fails its shallow clone.
+- `claude plugin validate` on the marketplace checkout reads `marketplace.json` and the copied plugin's hooks module, and warns when the marketplace has no `description`; a top-level `description`, as Anthropic's own marketplace has, clears it. Validating the copied folder alone adds its manifest, contract and plugin directory checks, so `release.sh` runs both.
+- `git archive` and a Windows checkout write files with CRLF under `core.autocrlf=true`; the marketplace commit stores them as LF, and a second release's commit showed only what changed. Git Bash ran `release.sh` from a CRLF checkout.
+- In the desktop app (Windows), **+** next to the prompt box opens Add files or photos, Add folder, Slash commands and Plugins. Plugins lists the connectors and installed plugins under Search plugins, with **Manage plugins** at the bottom; there, **Add marketplace** offers Browse Anthropic sources and **Add from a repository**, whose **URL** field takes "A GitHub `owner/repo` or a Git repository URL" and is confirmed with **Sync**. It takes no folder, so the walk-through added the checkout as a marketplace from a shell (`claude plugin marketplace add`), which the app then listed with the mod's icon. `claude plugin list` gave the install as `Read from:` the checkout's `plugins/session-state`.
+- With the release installed and the clone named in `CLAUDE_CODE_PLUGIN_DIRS`, a new desktop session showed one band. A CLI run's debug log said `Plugin "session-state" from --plugin-dir overrides installed version` and loaded `session-state@inline` alone, so the mod never loads twice: the clone wins, while `claude plugin list` still lists the release as enabled. Each copy keeps its own `$.store` file (`session-state_inline-…`, `session-state_xpinjection-…`). README.md's "One or the other" says so.
+- `/plugin`'s Marketplaces screen offers `Turn on auto-update` and `Turn off auto-update` for a marketplace (strings in the 2.1.337 binary).
+
 ## Open Questions
 
 - The desktop app's exact menu wording, and what loading the mod twice looks like. Both are settled in the walk-through and change only the README's words.
