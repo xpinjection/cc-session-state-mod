@@ -67,6 +67,7 @@ git -C "$market" rev-parse --is-inside-work-tree > /dev/null 2>&1 \
   || die "$market is not a git checkout"
 [ -f "$market/.claude-plugin/marketplace.json" ] \
   || die "$market holds no .claude-plugin/marketplace.json"
+command -v claude > /dev/null || die "no claude CLI on the PATH, which validates the copy"
 dest=$market/plugins/$name
 
 # 1. The version, and its tag here.
@@ -79,6 +80,12 @@ if [ -z "$trial" ]; then
   tagged=$(git -C "$repo" show "$tag:.claude-plugin/plugin.json" | version_of)
   [ "$tagged" = "$version" ] || die "$tag holds version ${tagged:-none}, not $version"
   commit=$(git -C "$repo" rev-parse "$tag^{commit}")
+  # The marketplace commit names the tag and its commit: both must be public.
+  git -C "$repo" ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null \
+    || die "the tag $tag is not on origin: run git push origin $tag"
+  git -C "$repo" fetch -q origin main || die "cannot fetch origin main here"
+  git -C "$repo" merge-base --is-ancestor "$commit" origin/main \
+    || die "$tag's commit $commit is not on origin/main: push main first"
 fi
 
 # 2. The checkout: on main, clean, and level with origin/main.
@@ -92,12 +99,16 @@ if [ -z "$trial" ]; then
     || die "the checkout's main is not level with origin/main: pull, or push what it holds"
 fi
 
-# 3. A released version is never copied again: installs already made under it
-#    would never update to the new files.
+# 3. A release only moves the version up: installs already made under the
+#    released version update only to a higher one, so an equal or lower one
+#    would give new installs other files than those installs.
 released=$(git -C "$market" show "HEAD:plugins/$name/.claude-plugin/plugin.json" 2> /dev/null \
   | version_of || true)
-[ "$released" != "$version" ] \
-  || die "the marketplace already holds $name $version: release a higher version"
+if [ -n "$released" ]; then
+  highest=$(printf '%s\n%s\n' "$released" "$version" | sort -V | tail -n 1)
+  { [ "$version" != "$released" ] && [ "$highest" = "$version" ]; } \
+    || die "the marketplace holds $name $released: release a version higher than that, not $version"
+fi
 
 # 4. The copy, from the tag (or the working tree), through the allow-list.
 if [ -n "$trial" ]; then

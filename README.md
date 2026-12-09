@@ -131,7 +131,7 @@ From a shell, `claude plugin list` lists the mod: the released version as `sessi
 - **The released version:** from a shell, `claude plugin uninstall session-state@xpinjection`. To remove the marketplace too, `claude plugin marketplace remove xpinjection`.
 - **A clone:** remove the two entries from `~/.claude/settings.json`.
 
-The values the mod already kept in transcripts stay there and are harmless, as does its store file, which holds the latest 5-hour and 7-day readings, three numbers each. [Privacy and data](#privacy-and-data) says what each holds.
+The values the mod already kept in transcripts stay there and are harmless, as do its store files, which hold the latest 5-hour and 7-day readings, three numbers each: one for the released version (`session-state_xpinjection-….json`) and one for a clone (`session-state_inline-….json`), under `~/.claude/plugins/store/`. [Privacy and data](#privacy-and-data) says what each holds.
 
 ## The pills
 
@@ -422,7 +422,7 @@ The mod only observes the session: it changes nothing Claude Code does, except w
 - The context pill's latest reading: the size, the window, the share, the change, whether it is out of date, what the share was measured against (the auto-compact point, auto-compact off, or compaction off), and the session whose conversation it belongs to.
 - The cache pill's: what the last main request read from and wrote to the cache, when that cache expires and its lifetime as Claude Code reported them, the model it was sent with, the current turn's miss (its causes and the tokens written again), whether a compaction came since, whether a turn has ended with a reply (the keep-warm buttons wait for one), and the session it belongs to. The pill draws from Claude Code's own cache figures whenever it reports them; the kept expiry and lifetime only stand in after a restart or a resume, until the next response.
 
-**Kept in its own store.** A JSON file of the plugin's under `~/.claude/plugins/store/` holds the latest 5-hour and 7-day readings: for each, the share used, the reset time and when it was taken. Every session of the mod on the computer reads and writes it, which is how they share the readings. Nothing from the conversation goes there, and the model never reads it.
+**Kept in its own store.** A JSON file of the plugin's under `~/.claude/plugins/store/` holds the latest 5-hour and 7-day readings: for each, the share used, the reset time and when it was taken. The released version and a clone each keep their own, named after them (`session-state_xpinjection-….json`, `session-state_inline-….json`). Every session running that copy on the computer reads and writes its file, which is how they share the readings. Nothing from the conversation goes there, and the model never reads it.
 
 **Kept only for the running process**, never with the conversation, in the store or anywhere else, so a restart, a resume, a rewind or a branch never brings an old one back:
 
